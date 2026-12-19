@@ -31,6 +31,11 @@ public sealed class BotRuntime(IWebsite website, IDiscord discord, StateStore st
     public async Task Run(CancellationToken ct)
     {
         await config.LoadCache(ct);
+        // Pre-protocol in-flight writes have no server reservation. Do not start any
+        // worker (especially release) until the operator has reconciled that history.
+        if ((await store.Read(ct)).Work.Values.Any(w => (w.Kind is "moderation" or "reviewed.moderation")
+            && (w.Phase is "executing" or "uncertain") && string.IsNullOrEmpty(w.Result?.Text("executionToken"))))
+            throw new ActionFailure("legacy_execution_unresolved");
         await Task.WhenAll(ConfigurationLoop(ct), WorkLoop(ct));
     }
     private async Task ConfigurationLoop(CancellationToken ct)
@@ -72,9 +77,9 @@ public sealed class BotRuntime(IWebsite website, IDiscord discord, StateStore st
                     }
                     var state = await store.Read(ct);
                     // Release commands go before delayed punishments. Welcome work runs before join assignment.
-                    var work = state.Work.Values.Where(w => (w.Phase is "pending" or "executing" or "acknowledge" || w.Phase == "uncertain" && w.Kind == "moderation") && (w.Due == null || w.Due <= clock.GetUtcNow())).OrderBy(w => w.Kind == "command" && w.Payload.Text("kind") == "timeout.release" ? 0 : w.Kind == "welcome" ? 1 : 2).Take(100).ToArray();
+                    var work = state.Work.Values.Where(w => (w.Phase is "pending" or "reserved" or "executing" or "acknowledge" || w.Phase == "uncertain" && (w.Kind is "moderation" or "reviewed.moderation")) && (w.Due == null || w.Due <= clock.GetUtcNow())).OrderBy(w => w.Kind == "command" && w.Payload.Text("kind") == "timeout.release" ? 0 : w.Kind == "welcome" ? 1 : 2).Take(100).ToArray();
                     foreach (var entry in work) {
-                        if (!(new[] { "gateway.join", "gateway.reaction", "gateway.nickname", "gateway.rank", "gateway.trigger", "command", "join", "welcome", "moderation", "cleanup", "report", "evidence", "notify.orbat" }.Contains(entry.Kind) || entry.Kind.StartsWith("invalidation."))) continue;
+                        if (!(new[] { "gateway.join", "gateway.reaction", "gateway.nickname", "gateway.rank", "gateway.trigger", "command", "join", "welcome", "moderation", "reviewed.moderation", "cleanup", "report", "evidence", "notify.orbat" }.Contains(entry.Kind) || entry.Kind.StartsWith("invalidation."))) continue;
                         if (!apiAvailable && entry.Kind is not "join" and not "welcome") continue;
                         try {
                             using var actionWindow = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -88,13 +93,13 @@ public sealed class BotRuntime(IWebsite website, IDiscord discord, StateStore st
                             if (action.Code == "configuration_stale") break;
                             var latest = (await store.Read(ct)).Work.GetValueOrDefault(entry.Id);
                             if (latest?.Phase is "done" or "failed" or "superseded") continue;
-                            var attempt = entry.Attempts + 1;
+                            var attempt = Math.Min(entry.Attempts + 1, 6);
                             if (action.Retryable && !action.Uncertain && attempt < 6) await store.Put(entry with { Attempts = attempt, Due = clock.GetUtcNow() + RetryPolicy.Delay(config.Current!.Settings, attempt - 1, action.Wait, Random.Shared.NextDouble()) }, ct);
                             else {
                                 await roles.ReportFailure(entry, action.Code, ct);
                                 if (entry.Kind == "moderation" && !action.Uncertain) await moderation.ReportFailure(entry, ct);
-                                var reconcileModeration = entry.Kind == "moderation" && action.Uncertain;
-                                await store.Put((latest ?? entry) with { Phase = reconcileModeration && attempt < 6 ? "uncertain" : "failed", Attempts = attempt, ErrorCode = action.Code, Due = reconcileModeration ? clock.GetUtcNow() + RetryPolicy.Delay(config.Current!.Settings, attempt - 1, action.Wait, Random.Shared.NextDouble()) : null }, ct);
+                                var reconcileModeration = (entry.Kind is "moderation" or "reviewed.moderation") && action.Uncertain;
+                                await store.Put((latest ?? entry) with { Phase = reconcileModeration ? "uncertain" : "failed", Attempts = attempt, ErrorCode = action.Code, Due = reconcileModeration ? clock.GetUtcNow() + RetryPolicy.Delay(config.Current!.Settings, attempt - 1, action.Wait, Random.Shared.NextDouble()) : null }, ct);
                             }
                         }
                     }
@@ -128,6 +133,9 @@ public sealed class BotRuntime(IWebsite website, IDiscord discord, StateStore st
             case "command": await commands.Run(entry, ct); return;
             case "join": await roles.AssignJoin(entry, ct); return;
             case "welcome": await roles.Welcome(entry, ct); return;
+            case "reviewed.moderation":
+                if (entry.Phase is "executing" or "uncertain") await moderation.Punish(entry, ct);
+                break;
             case "moderation": await moderation.Punish(entry, ct); return;
             case "cleanup": await moderation.RetryCleanup(entry, ct); return;
             case "evidence": await moderation.UploadPending(entry, ct); return;

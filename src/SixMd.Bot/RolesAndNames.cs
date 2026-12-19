@@ -50,9 +50,9 @@ public sealed class RolesAndNames(IWebsite website, IDiscord discord, StateStore
         if (preview && !s.WelcomeEnabled) throw new ActionFailure("feature_disabled");
         if (!s.WelcomeEnabled || work.Payload.Flag("returning") && !s.WelcomeReturning) { await store.Put(work with { Phase = "done" }, ct); return; }
         var text = WelcomeMessage.Render(s, member, discord.GuildName(s.GuildId));
-        var message = new OutgoingMessage(text, work.Id, preview ? [] : [member],
+        var message = MessageCard.Welcome(s).Post(text, work.Id, preview ? [] : [member],
             !preview && s.RecruiterRoleId.Length > 0 ? [s.RecruiterRoleId] : [],
-            Title: preview ? "Welcome test" : null);
+            title: preview ? "Welcome test" : null);
         await effects.SendOnce("effect:" + work.Id, s.WelcomeChannelId, message, ct);
         await Report(work.Id, member, "welcome", "succeeded", 1, c.Revision, null, ct);
         await store.Put(work with { Phase = "done" }, ct);
@@ -164,7 +164,7 @@ public sealed class RolesAndNames(IWebsite website, IDiscord discord, StateStore
             }
         }
         if (s.NicknameSync) {
-            if (user.IsOwner) {
+            if (user.IsOwner || string.IsNullOrWhiteSpace(linked.Username)) {
                 await Report("name:" + eventId, member, "nickname.sync", "skipped", 1, c.Revision, null, ct);
             } else {
                 var nickname = Nicknames.Render(s.NicknameFormat, linked);
@@ -204,7 +204,7 @@ public sealed class RolesAndNames(IWebsite website, IDiscord discord, StateStore
         if (previous == nickname) return;
         var linked = (await website.All<DiscordMember>("discord/members?discordId=" + member, ct)).FirstOrDefault();
         if (linked == null) { await ForgetLink(member, ct); return; }
-        if (linked.UserId == observedUserId && linked.NameRevision == observedRevision) {
+        if (!string.IsNullOrWhiteSpace(linked.Username) && linked.UserId == observedUserId && linked.NameRevision == observedRevision) {
             var name = Nicknames.EditedName(s.NicknameFormat, linked, config.RankMappings, nickname, previous);
             if (name != null) {
                 // A newer gateway event may have arrived during the member lookup.

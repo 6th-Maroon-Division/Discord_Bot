@@ -78,7 +78,7 @@ public sealed class Announcements(IWebsite website, IDiscord discord, StateStore
         var mappings = await website.All<JsonElement>($"ranks/discord-roles?guildId={config.Current.Settings.GuildId}&activeOnly=true", ct);
         if (menu.Entries.Any(e => mappings.Any(m => m.Text("discordRoleId") == e.RoleId))) throw new ActionFailure("protected_menu_role");
         var text = "**" + menu.Title + "**\n" + menu.Description + "\n" + string.Join('\n', menu.Entries.Select(e => e.Emoji + " " + e.Label));
-        var outgoing = new OutgoingMessage(text, "menu-command:" + command.Id, [], []);
+        var outgoing = MessageCard.From(config.Current.Settings).Post(text, "menu-command:" + command.Id);
         var references = await website.All<JsonElement>("discord/menu-messages", ct);
         var reference = references.FirstOrDefault(r => r.Text("menuId") == menu.Id && r.Text("channelId") == menu.ChannelId);
         var messageId = reference.ValueKind == JsonValueKind.Undefined ? "" : reference.Text("messageId");

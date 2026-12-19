@@ -11,7 +11,7 @@ async Task<T> Throws<T>(Func<Task> action) where T : Exception { try { await act
 
 Test("strict schema rejects incompatible version and out-of-range timeout", async () => {
     using var f = new Fixture();
-    await Throws<ActionFailure>(() => { ConfigurationManager.Validate(f.Snapshot with { SchemaVersion = 2 }); return Task.CompletedTask; });
+    await Throws<ActionFailure>(() => { ConfigurationManager.Validate(f.Snapshot with { SchemaVersion = 1 }); return Task.CompletedTask; });
     await Throws<ActionFailure>(() => { ConfigurationManager.Validate(f.Snapshot with { Settings = f.Snapshot.Settings with { TimeoutHours = 23 } }); return Task.CompletedTask; });
     await f.Ready(); Check(f.Config.Current!.Revision == 7);
 });
@@ -138,7 +138,7 @@ Test("attachment bytes captured, oversized capture preserved, fixed 30 minute wi
 Test("early release durable fence prevents reapplication and cleanup update omits punishment", async () => {
     using var f = new Fixture(); await f.Ready();
     var mc = new DiscordCase { Id = 4, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
-    f.Website.Handler = (_, path, _, _) => path == "discord/cases/4" ? mc : new { };
+    f.Website.Handler = (_, path, _, _) => path == "discord/cases/4" ? mc : path.EndsWith("/execution") ? new { token = "fake-execution", replay = false } : new { };
     await f.Store.Change(s => s.ReleasedCases.Add(4)); await f.Restart();
     using var http = new HttpClient(new StaticHttp()); var moderation = new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock);
     await moderation.Punish(new("case:4", "moderation", Wire.Element(new { caseId = 4 })), default);
@@ -241,7 +241,7 @@ Test("single-choice replacement affects only the same category and enforces revo
 Test("observed timeout after uncertain response reconciles without extending expiry", async () => {
     using var f = new Fixture(); await f.Ready();
     var mc = new DiscordCase { Id = 5, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
-    f.Website.Handler = (_, path, _, _) => path == "discord/cases/5" ? mc : new { };
+    f.Website.Handler = (_, path, _, _) => path == "discord/cases/5" ? mc : path.EndsWith("/execution") ? new { token = "fake-execution", replay = false } : new { };
     using var http = new HttpClient(new StaticHttp()); var moderation = new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock);
     var work = new JournalEntry("case:5", "moderation", Wire.Element(new { caseId = 5 })); f.Discord.FailTimeoutAfterEffect = true;
     await Throws<ActionFailure>(() => moderation.Punish(work, default)); var until = f.Discord.Users[Fixture.Member].TimeoutUntil;
@@ -620,6 +620,48 @@ Test("default welcome omits unset links and renders custom placeholders once", a
     var large = await Throws<ActionFailure>(() => Task.FromResult(WelcomeMessage.Render(settings with { WelcomeTemplate = longText }, Fixture.Member, new string('A', 80))));
     Check(large.Code == "welcome_too_long");
 });
+Test("shared message cards cover posts, private replies and alerts while preserving mission artwork", () => {
+    using var f = new Fixture();
+    var settings = f.Snapshot.Settings with {
+        WelcomeThumbnailUrl = "https://example.invalid/logo.png", WelcomeBannerUrl = "https://example.invalid/banner.jpg"
+    };
+    var style = MessageCard.From(settings);
+    Check(MessageCard.Welcome(settings).Build("Welcome").Image?.Url == settings.WelcomeBannerUrl);
+    var post = style.Post("**Training scheduled**", "notification:example");
+    var channel = DiscordNetAdapter.BuildEmbed(post);
+    var direct = style.Build("**Training scheduled**");
+    Check(channel.Description == direct.Description && post.Content == "" && direct.Footer == null);
+    Check(channel.Thumbnail?.Url == settings.WelcomeThumbnailUrl && direct.Thumbnail?.Url == settings.WelcomeThumbnailUrl);
+    Check(channel.Image == null && direct.Image == null);
+    Check(DiscordNetAdapter.BuildEmbed(Moderation.LogMessage(1, settings)).Image == null);
+    Check(channel.Color == direct.Color && channel.Footer?.Text == post.Marker);
+    var offline = MessageCard.From(null).Build("Unavailable");
+    Check(offline.Image == null && offline.Thumbnail == null && offline.Color == direct.Color);
+    var mission = DiscordNetAdapter.BuildEmbed(post with { OrbatId = 7, Image = [1], ImageName = "roster.png", Signup = true });
+    Check(mission.Image?.Url == "attachment://roster.png" && mission.Thumbnail == null && mission.Color == null);
+    Check(mission.Fields.Single().Name == "Participation");
+    return Task.CompletedTask;
+});
+Test("welcome images use the card body and only ping included mentions on live joins", async () => {
+    using var f = new Fixture();
+    const string logo = "https://example.invalid/logo.png", banner = "https://example.invalid/banner.jpg";
+    f.Snapshot = f.Snapshot with { Settings = f.Snapshot.Settings with {
+        WelcomeThumbnailUrl = logo, WelcomeBannerUrl = banner, WelcomeTemplate = "Welcome {member}!",
+        RecruiterRoleId = "100000000000000025", WelcomeReturning = true
+    } };
+    await f.Ready();
+    foreach (var preview in new[] { true, false }) {
+        var id = preview ? "welcome-test:9" : "welcome:back";
+        await f.Roles.Welcome(new(id, "welcome", Wire.Element(new { member = Fixture.Member, returning = !preview })), default, preview);
+        var message = f.Discord.Outgoing.Last();
+        var embed = DiscordNetAdapter.BuildEmbed(message);
+        Check(message.Content == (preview ? "" : $"<@{Fixture.Member}>"));
+        Check(embed.Description == $"Welcome <@{Fixture.Member}>!" && embed.Footer?.Text == id);
+        Check(embed.Thumbnail?.Url == logo && embed.Image?.Url == banner && embed.Color?.RawValue == 0x43A55C);
+        Check(DiscordNetAdapter.BuildEmbed(message with { Card = new(logo, "") }).Image == null);
+        Check(DiscordNetAdapter.BuildEmbed(message with { Card = new("", banner) }).Thumbnail == null);
+    }
+});
 Test("test welcome is silent and labeled while normal joins retain configured mentions", async () => {
     using var f = new Fixture();
     const string recruiter = "100000000000000025";
@@ -634,7 +676,7 @@ Test("test welcome is silent and labeled while normal joins retain configured me
     await f.Roles.Join(Fixture.Member, "real-join", default);
     await f.Roles.Welcome((await f.Store.Read()).Work["welcome:real-join"], default);
     var actual = f.Discord.Outgoing.Last();
-    Check(actual.Title == null && actual.Content == preview.Content && actual.MentionUsers.Single() == Fixture.Member && actual.MentionRoles.Single() == recruiter);
+    Check(actual.Title == null && actual.Summary == preview.Summary && preview.Content == "" && actual.Content == $"<@{Fixture.Member}> <@&{recruiter}>" && actual.MentionUsers.Single() == Fixture.Member && actual.MentionRoles.Single() == recruiter);
     f.Snapshot = f.Snapshot with { Revision = 8, Settings = f.Snapshot.Settings with { WelcomeEnabled = false } };
     await f.Config.Verify(default);
     await executor.Run(Command(56), default);
@@ -874,7 +916,7 @@ Test("training event types respect independent preferences and skip obsolete ver
     } : path.StartsWith("discord/members") ? new[] { RankedMember("Alex") } :
         new { dmEnabled = true, trainingScheduled = scheduled, trainingUpdated = true, trainingCancelled = true };
     Task Process(string type, int offset = 0) => notifications.Training(new("28", type, stamp,
-        Wire.Element(new { sessionId = 7, version = stamp.AddSeconds(offset) })), f.Clock, default);
+        Wire.Element(new { sessionId = 7, version = stamp.AddSeconds(offset), recipients = new[] { new { userId = 2, trainingRequestId = (int?)null } } })), f.Clock, default);
     await Process("training.scheduled");
     await Process("training.updated", -1);
     await Process("training.unknown");
@@ -887,7 +929,7 @@ Test("training event types respect independent preferences and skip obsolete ver
     status = attendeeStatus = "cancelled"; stamp = stamp.AddSeconds(1); await Process("training.cancelled");
     Check(f.Discord.DirectMessages.Count == 3 && f.Discord.DirectMessages.Last().Content.Contains("Training cancelled"));
 });
-Test("training cancellation excludes earlier removals and missing cancellation times", async () => {
+Test("training cancellation requires the immutable recipient snapshot", async () => {
     using var f = new Fixture(); await f.Ready();
     var notifications = new Notifications(f.Website, f.Discord, f.Store, f.Config);
     var first = RankedMember("First");
@@ -905,8 +947,177 @@ Test("training cancellation excludes earlier removals and missing cancellation t
     await notifications.Training(ev, f.Clock, default);
     Check(f.Discord.DirectMessages.Count == 0);
     cancelledAt = stamp;
+    ev = ev with { Payload = Wire.Element(new { sessionId = 7, version = stamp, recipients = new[] { new { userId = 3, trainingRequestId = (int?)null } } }) };
     await notifications.Training(ev, f.Clock, default);
     Check(f.Discord.DirectMessages.Single().Member == second.DiscordId);
+});
+Test("pending release suppresses new punishment before reservation", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var mc = new DiscordCase { Id = 9, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", ReleaseRequestedAt = f.Clock.Now.ToString("O"), OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
+    f.Website.Handler = (_, _, _, _) => mc;
+    using var http = new HttpClient(new StaticHttp());
+    await new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock).Punish(new("case:9", "moderation", Wire.Element(new { caseId = 9 })), default);
+    Check(f.Discord.Calls.Count == 0 && !f.Website.Requests.Any(r => r.Path.EndsWith("/execution")));
+});
+Test("reservation replay never dispatches a punishment again", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var mc = new DiscordCase { Id = 9, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
+    f.Website.Handler = (_, path, _, _) => path.EndsWith("/execution") ? new { token = "recovered-reservation", replay = true } : mc;
+    using var http = new HttpClient(new StaticHttp());
+    var error = await Throws<ActionFailure>(() => new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock).Punish(new("case:9", "moderation", Wire.Element(new { caseId = 9 })), default));
+    Check(error.Uncertain && f.Discord.Calls.Count == 0);
+});
+Test("release waits for an uncertain punishment to reconcile across restart", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var mc = new DiscordCase { Id = 9, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
+    var unresolved = false;
+    f.Website.Handler = (method, path, body, _) => {
+        var input = Wire.Element(body ?? new { });
+        if (path.EndsWith("/execution")) {
+            if (input.Text("action") == "reserve") { unresolved = true; mc = mc with { ReleaseRequestedAt = f.Clock.Now.ToString("O"), ExecutionVersion = 2 }; return new { token = "held-reservation", replay = false }; }
+            if (input.Text("action") == "release" && unresolved) throw new ApiFailure(409, "conflict", null);
+            return new { allowed = true };
+        }
+        if (method == HttpMethod.Patch && input.Text("status") == "applied") { unresolved = false; mc = mc with { Status = "applied" }; return new { }; }
+        return path == "discord/cases/9" ? mc : new { };
+    };
+    using var http = new HttpClient(new StaticHttp());
+    var moderation = new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock);
+    var work = new JournalEntry("case:9", "moderation", Wire.Element(new { caseId = 9 }));
+    f.Discord.FailTimeoutAfterEffect = true;
+    await Throws<ActionFailure>(() => moderation.Punish(work, default));
+    var claim = new DiscordClaimedCommand { Id = 7, ClaimToken = "release-claim", Generation = 1, Payload = Wire.Element(new { caseId = 9 }) };
+    var blocked = await Throws<ActionFailure>(() => moderation.Release(claim, default));
+    Check(blocked.Retryable && f.Discord.Users[Fixture.Member].TimeoutUntil != null);
+    await f.Restart(); moderation = new(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock);
+    await moderation.Punish((await f.Store.Read()).Work[work.Id], default);
+    await moderation.Release(claim, default);
+    Check(f.Discord.Users[Fixture.Member].TimeoutUntil == null && f.Discord.Calls.Count(c => c.StartsWith("timeout:")) == 2);
+});
+Test("unnamed linked members retain rank sync without importing or clearing nicknames", async () => {
+    using var f = new Fixture();
+    f.Snapshot = f.Snapshot with { Settings = f.Snapshot.Settings with { DefaultRoleIds = [], NicknameSync = true, RankRoleSync = true } };
+    var linked = RankedMember("Synthetic") with { Username = null };
+    f.Website.Handler = (_, path, _, _) => path == "discord/config" ? f.Snapshot : path.StartsWith("discord/members") ? new[] { linked } : path.StartsWith("ranks/discord-roles") ? new[] { new { rankId = 2, discordRoleId = Fixture.Role1 } } : new { };
+    await f.Ready();
+    await f.Roles.Sync(Fixture.Member, "null-name", default);
+    Check(f.Discord.Users[Fixture.Member].Roles.Contains(Fixture.Role1));
+    Check(!f.Discord.Calls.Any(c => c.StartsWith("nickname:")));
+    await f.Roles.NicknameChanged(Fixture.Member, "Unaccepted name", "null-name-edit", default, linked.NameRevision, linked.UserId);
+    Check(!f.Website.Requests.Any(r => r.Method == "PATCH" && r.Path.EndsWith("/name")));
+});
+Test("training and promotion channel methods use their explicit configured destinations", async () => {
+    using var f = new Fixture();
+    f.Snapshot = f.Snapshot with { Settings = f.Snapshot.Settings with { TrainingNotificationChannelId = Fixture.Channel, PromotionNotificationChannelId = "100000000000000012" } };
+    await f.Ready();
+    var linked = RankedMember("Synthetic");
+    f.Website.Handler = (_, _, _, _) => new { promotionAnnouncements = true, dmEnabled = false, channelMentionsEnabled = true };
+    var notifications = new Notifications(f.Website, f.Discord, f.Store, f.Config);
+    await notifications.Promotion("promotion-channel", new("91", "user.rank_changed", f.Clock.Now, Wire.Element(new { changeType = "promotion", userId = linked.UserId, discordUserId = linked.DiscordId, newRankId = 2 })), linked, default);
+    Check(f.Discord.Calls.Single(c => c.StartsWith("send:")) == "send:100000000000000012" && f.Discord.DirectMessages.Count == 0);
+    Check(f.Discord.Outgoing.Single().MentionUsers.SequenceEqual(new[] { linked.DiscordId }));
+    f.Website.Handler = (_, path, _, _) => path.StartsWith("training-sessions/") ? new { id = 7, status = "scheduled", updatedAt = f.Clock.Now, training = new { name = "Navigation" }, attendees = new[] { new { userId = 2, status = "scheduled", trainingRequestId = (int?)null } } }
+        : path.StartsWith("discord/members") ? new[] { linked } : new { trainingScheduled = true, dmEnabled = false, channelMentionsEnabled = true };
+    await notifications.Training(new("92", "training.scheduled", f.Clock.Now, Wire.Element(new { sessionId = 7, version = f.Clock.Now })), f.Clock, default);
+    Check(f.Discord.Calls.Last(c => c.StartsWith("send:")) == "send:" + Fixture.Channel && f.Discord.DirectMessages.Count == 0);
+});
+Test("cancellation snapshot preserves request opt-outs after attendee links are cleared", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var subscribed = false; var stamp = f.Clock.Now;
+    f.Website.Handler = (_, path, _, _) => path.StartsWith("training-sessions/") ? new { id = 7, status = "cancelled", updatedAt = stamp, training = new { name = "Navigation" }, attendees = Array.Empty<object>() }
+        : path.StartsWith("discord/members") ? new[] { RankedMember("Synthetic") }
+        : path.StartsWith("training-requests/") ? new { discordEnabled = subscribed } : new { dmEnabled = true, trainingCancelled = true };
+    var ev = new DomainEvent("93", "training.cancelled", stamp, Wire.Element(new { sessionId = 7, version = stamp, recipients = new[] { new { userId = 2, trainingRequestId = 5 } } }));
+    var notifications = new Notifications(f.Website, f.Discord, f.Store, f.Config);
+    await notifications.Training(ev, f.Clock, default); Check(f.Discord.DirectMessages.Count == 0);
+    subscribed = true; await notifications.Training(ev, f.Clock, default); await notifications.Training(ev, f.Clock, default);
+    Check(f.Discord.DirectMessages.Count == 1 && f.Website.Requests.Any(r => r.Path == "training-requests/5/subscriptions/2"));
+});
+Test("website and bot share semantic configuration acceptance fixtures", async () => {
+    using var f = new Fixture();
+    using var fixtures = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "discord-settings-cases.json")));
+    using var defaults = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "settings-defaults.json")));
+    foreach (var fixture in fixtures.RootElement.EnumerateArray()) {
+        var settings = defaults.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+        foreach (var patch in fixture.GetProperty("patch").EnumerateObject()) settings[patch.Name] = patch.Value.Clone();
+        var policy = Wire.Element(settings).Deserialize<DiscordSettings>(Wire.Json)!;
+        var valid = true;
+        try { ConfigurationManager.Validate(f.Snapshot with { Settings = policy }); } catch (ActionFailure) { valid = false; }
+        Check(valid == fixture.Flag("valid"), fixture.Text("name"));
+    }
+    await Task.CompletedTask;
+});
+
+Test("legacy uncertain work is never upgraded into a new dispatch", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var mc = new DiscordCase { Id = 9, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
+    f.Website.Handler = (_, _, _, _) => mc;
+    using var http = new HttpClient(new StaticHttp());
+    var error = await Throws<ActionFailure>(() => new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock).Punish(new("case:9", "moderation", Wire.Element(new { caseId = 9 }), Phase: "executing"), default));
+    Check(error.Uncertain && f.Discord.Calls.Count == 0 && !f.Website.Requests.Any(r => r.Path.EndsWith("/execution")));
+});
+Test("reviewed punishment retries bind the execution reservation to the live staff command", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var mc = new DiscordCase { Id = 9, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "failed", ExecutionVersion = 2, OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
+    f.Website.Handler = (_, path, _, _) => path == "discord/cases/9" ? mc : path.EndsWith("/execution") ? new { token = "reviewed-execution", replay = false } : new { };
+    using var http = new HttpClient(new StaticHttp()); var media = new MediaDownloader(http);
+    var executor = new CommandExecutor(f.Website, f.Store, f.Config, f.Roles, new(f.Website, f.Discord, f.Store, f.Config, f.Effects, media, f.Locks), new(f.Website, f.Discord, f.Store, f.Config, media, f.Locks, f.Clock), new(f.Website, f.Discord, f.Store, f.Config), f.Clock);
+    var claim = new DiscordClaimedCommand { Id = 33, Kind = "moderation.retry", Generation = 2, ClaimToken = "review-claim", Payload = Wire.Element(new { caseId = 9 }) };
+    await executor.Run(new("command:33", "command", Wire.Element(claim)), default);
+    var reservation = f.Website.Requests.Single(r => r.Path.EndsWith("/execution") && r.Body.Text("action") == "reserve").Body;
+    Check(reservation.Number("commandId") == 33 && reservation.Number("generation") == 2 && reservation.Text("claimToken") == "review-claim");
+    Check((await f.Store.Read()).Work["command:33"].Phase == "done" && f.Discord.Calls.Count(c => c.StartsWith("timeout:")) == 1);
+});
+Test("protocol upgrade preserves recovery work but requires a fresh configuration", async () => {
+    using var f = new Fixture(); await f.Ready();
+    await f.Store.Put(new("preserved-work", "report", Wire.Element(new { eventId = "preserved-work" })));
+    await f.Store.Change(state => state.Configuration = new(f.Snapshot with { SchemaVersion = 1 }, f.Clock.Now));
+    await f.Restart();
+    Check(f.Config.Current == null && (await f.Store.Read()).Work.ContainsKey("preserved-work"));
+    await f.Config.Verify(default); Check(f.Config.Current!.SchemaVersion == 2);
+});
+Test("legacy uncertain journals block startup before any release worker can run", async () => {
+    using var f = new Fixture(); await f.Ready();
+    await f.Store.Put(new("legacy-case", "moderation", Wire.Element(new { caseId = 9 }), Phase: "uncertain"));
+    using var http = new HttpClient(new StaticHttp()); var media = new MediaDownloader(http);
+    var moderation = new Moderation(f.Website, f.Discord, f.Store, f.Config, media, f.Locks, f.Clock);
+    var announcements = new Announcements(f.Website, f.Discord, f.Store, f.Config, f.Effects, media, f.Locks);
+    var executor = new CommandExecutor(f.Website, f.Store, f.Config, f.Roles, announcements, moderation, new(f.Website, f.Discord, f.Store, f.Config), f.Clock);
+    var runtime = new BotRuntime(f.Website, f.Discord, f.Store, f.Config, f.Roles, moderation, announcements, executor, new(f.Website, f.Store), new(f.Discord, f.Store, Fixture.Member, f.Clock), new(f.Website, f.Discord, f.Store, f.Config), f.Clock);
+    f.Website.Requests.Clear();
+    var error = await Throws<ActionFailure>(() => runtime.Run(default));
+    Check(error.Code == "legacy_execution_unresolved" && f.Website.Requests.Count == 0 && f.Discord.Calls.Count == 0);
+});
+Test("a recovered undispatched reservation rechecks current policy before execution", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var mc = new DiscordCase { Id = 9, MemberId = Fixture.Member, GuildId = Fixture.Guild, Action = "timeout", Status = "pending", OccurredAt = f.Clock.Now.ToString("O"), ConfigSnapshot = f.Snapshot.Settings };
+    f.Website.Handler = (_, path, _, _) => path == "discord/cases/9" ? mc : path.EndsWith("/execution") ? new { token = "fresh-reservation", replay = false } : new { };
+    using var http = new HttpClient(new StaticHttp());
+    await new Moderation(f.Website, f.Discord, f.Store, f.Config, new(http), f.Locks, f.Clock).Punish(new("case:9", "moderation", Wire.Element(new { caseId = 9 }), Phase: "reserved", Result: Wire.Element(new { executionToken = "old-reservation" })), default);
+    var calls = f.Website.Requests.Where(r => r.Path.EndsWith("/execution")).ToArray();
+    Check(calls.Length == 2 && calls[0].Body.Text("action") == "settle" && calls[0].Body.Text("token") == "old-reservation" && calls[1].Body.Text("action") == "reserve");
+    Check(f.Discord.Calls.Count(c => c.StartsWith("timeout:")) == 1);
+});
+Test("local image previews allow explicit loopback HTTP without weakening attachment origins", async () => {
+    using var http = new HttpClient(new StaticHttp()); var media = new MediaDownloader(http);
+    Check((await media.Image("http://127.0.0.1:3000/orbats/1/opengraph-image", "http://127.0.0.1:3000", default)).Length == 3);
+    await Throws<ActionFailure>(() => media.Image("http://website.invalid/image", "http://website.invalid", default));
+    await Throws<ActionFailure>(() => media.Image("http://127.0.0.1:3000/image", "https://website.invalid", default));
+    await Throws<ActionFailure>(() => media.Attachment(new("test.png", "image/png", "http://127.0.0.1:3000/image", 3), 100, default));
+});
+Test("preview interaction namespaces preserve button and selector visuals and isolate normal handlers", () => {
+    var scope = new InteractionScope("visual:test-run:");
+    var original = new Discord.ComponentBuilder().WithButton("Cancel", "cancel:10", Discord.ButtonStyle.Danger).WithButton("Open", style: Discord.ButtonStyle.Link, url: "https://website.invalid/orbats/10")
+        .WithSelectMenu(new Discord.SelectMenuBuilder().WithCustomId("squad:10").WithPlaceholder("Choose a squad").AddOption("Alpha", "1"), 1).Build();
+    var scoped = scope.Encode(original);
+    var rows = scoped.Components.OfType<Discord.ActionRowComponent>().ToArray();
+    var cancel = (Discord.ButtonComponent)rows[0].Components.First();
+    Check(cancel.Label == "Cancel" && cancel.Style == Discord.ButtonStyle.Danger && scope.Decode(cancel.CustomId) == "cancel:10");
+    var link = (Discord.ButtonComponent)rows[0].Components.Last(); Check(link.CustomId == null && link.Url == "https://website.invalid/orbats/10");
+    var selector = (Discord.SelectMenuComponent)rows[1].Components.Single(); Check(scope.Decode(selector.CustomId) == "squad:10" && selector.Options.Single().Value == "1");
+    Check(scope.Decode("cancel:10") == null && scope.Encode(cancel.CustomId) == cancel.CustomId);
+    Check(!int.TryParse(cancel.CustomId.Split(':')[1], out _));
+    return Task.CompletedTask;
 });
 int failures = 0;
 foreach (var test in tests) { try { await test.Run(); Console.WriteLine("PASS " + test.Name); } catch (Exception e) { failures++; Console.WriteLine("FAIL " + test.Name + ": " + e.GetType().Name + " " + e.Message); } }

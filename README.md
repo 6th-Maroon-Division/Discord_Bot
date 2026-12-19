@@ -4,6 +4,12 @@ Separate .NET 10 executor for the website-owned Discord integration. This reposi
 
 **Integration candidate, not a production acceptance sign-off.** The website packet is a working-tree snapshot. Live website deployment and Discord behavior have not been verified. Resolve the concrete website contract gaps in [contract corrections](docs/contract-corrections.md) and follow the [test-guild procedure](docs/test-guild.md) before production use. See the item-by-item [acceptance report](ACCEPTANCE_CHECKLIST.md).
 
+The current local implementation uses protocol version 2, including execution
+reservations for release ordering, reviewed moderation/cleanup retries, explicit
+training/promotion notification destinations and cancellation recipient snapshots.
+See [protocol and rollout](docs/execution-protocol.md). Coordinate the website
+migration and bot upgrade; local tests do not establish live acceptance.
+
 ## Build and verify
 
 The SDK is pinned to `10.0.100` in `global.json`. Discord.Net.WebSocket is pinned to `3.20.1`, with both project dependency graphs in `packages.lock.json`. The adapter compiles against the package's `net10.0` assemblies. Build artifacts and restore caches are disposable; recovery state is not.
@@ -18,7 +24,7 @@ python3 -W ignore::DeprecationWarning tools/check_contracts.py
 
 The tests use an executable assertion runner without an extra test framework dependency. **Run `dotnet run` as above; `dotnet test` is not the test entry point.** The Python check validates the outbound fake-adapter requests produced by those tests against the unmodified handoff OpenAPI. `tools/verify.sh` runs the sequence. SDK solution builds use one MSBuild node to avoid this environment's multiprocess build restriction.
 
-Generated DTOs come from `discord-bot-handoff-2026-10-04/openapi.yaml`; `tools/generate_contracts.py` regenerates them. The embedded `config-schema.json` preserves the configuration constraints from that contract. Additional validation matches the supplied website service's snowflake, URL, color, role overlap and retry constraints. Required/missing/unknown DTO fields fail closed.
+Generated DTOs come from `contracts/openapi.yaml`; `tools/generate_contracts.py` regenerates them. The embedded `config-schema.json` preserves the configuration constraints from that contract. Additional validation matches the supplied website service's snowflake, URL, color, role overlap and retry constraints. Required/missing/unknown DTO fields fail closed.
 
 ## Bootstrap
 
@@ -79,11 +85,11 @@ Permission/validation failures stop; transient retries follow website policy. Jo
 
 Moderation classification is returned by the website from captured trigger/member roles and configuration revision. Exemption takes precedence. The window is anchored to the original trigger, including cleanup retries. The executor downloads actual attachment bytes, enforces ten attachments/8 MiB decoded/12,000,000-byte request limits, uploads evidence and only then permits deletion. It checks for changed content before deletion. Inaccessible/oversized/changed captures leave source content alone and produce partial outcomes. Temporary uploads are restricted and bounded to 64 MiB of pending serialized evidence. Acknowledged content/bytes are removed from the local journal; metadata receipts remain. Evidence expiry, indefinite retention, manual deletion, restoration, seven-day recovery and final purge belong to the website scheduler.
 
-Personal notifications require **both** the website message-type preference and delivery-method preference. Default `dmEnabled=true` does not enable any message types. Resource-specific training subscriptions are checked when an attendee has a linked training request. ORBAT notifications use the explicitly saved announcement destination. Training and promotion channel mentions are withheld because no such destinations exist in the supplied configuration; see the correction request. Ambiguous DM delivery is not blindly repeated. Explicit staff-authorized announcements and operational outage alerts have separate semantics.
+Personal notifications require **both** the website message-type preference and delivery-method preference. Default `dmEnabled=true` does not enable any message types. Resource-specific training subscriptions are checked when an attendee has a linked training request. ORBAT notifications use the explicitly saved announcement destination. Training and promotion channel mentions use the optional website-owned trainingNotificationChannelId and promotionNotificationChannelId; empty destinations disable those channel methods. Ambiguous DM delivery is not blindly repeated. Explicit staff-authorized announcements and operational outage alerts have separate semantics.
 
 Training messages distinguish scheduled, updated, cancelled and reminder events. The bot compares event versions with the current session and uses Discord timestamps. Reminders require a scheduled session starting within 24 hours and a matching event start time. Each Discord account gets at most one reminder attempt with a successful or uncertain result per session start, even when the roster grows. A rescheduled start can receive a new reminder. Training links go to the associated request or the profile training tab.
 
-The website clears request IDs on cancellation. In that case the bot uses the general cancellation and DM preferences. It checks attendee modification times against the cancellation time to exclude prior removals. This comparison cannot establish historical membership if a previously removed row was edited again. Promotion DMs require the event’s website user, Discord account and new rank to match the current link and rank.
+Cancellation events preserve the original active recipient and request identities before the website clears attendee links. The bot uses that immutable snapshot and rechecks current cancellation/delivery preferences and request subscriptions. Legacy cancellation events without a snapshot are skipped. Promotion DMs require the event’s website user, Discord account and new rank to match the current link and rank.
 
 A blocked DM is recorded as a failed delivery and does not stop the next method or recipient. Definite transient failures follow the worker retry policy and recheck preferences. Uncertain sends are recorded without resending. Delivery records contain identifiers and outcome metadata only.
 
@@ -121,3 +127,7 @@ Mod presets and full ORBAT cancellation are deferred. Live gateway coverage, thr
 Server-owner synchronization applies eligible rank roles below the bot’s highest role and reports nickname sync as `skipped` for the server owner. It preserves the owner’s existing nickname. Owner nickname edits, bans and timeouts remain blocked.
 
 Thread-aware destinations and moderation discovery are implemented; see [thread support](docs/threads.md) for permissions, archive behavior, discovery limits and live acceptance steps.
+
+### Message appearance
+
+Set a square logo and wide banner under **Discord Admin → Message appearance** using direct public HTTPS image URLs. Both are optional. Only welcome messages use the wide banner. The logo appears on welcomes, menus, notifications, DMs, staff logs, alerts and private interaction responses. Live pings appear above the card. Mission announcements retain their roster, schedule and participation controls. Discord modal input forms keep their native layout.

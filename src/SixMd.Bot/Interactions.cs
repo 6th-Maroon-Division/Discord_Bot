@@ -67,16 +67,20 @@ public sealed class MemberInteractions(IWebsite website, StateStore store, Confi
     }
     private static JsonElement ReceiptData(string resource, JsonElement result) => resource == "availability" && result.ValueKind == JsonValueKind.Object ? Wire.Element(new { status = result.Text("status"), lateMinutes = AvailabilityNote.Estimate(result, "lateMinutes"), leaveEarlyMinutes = AvailabilityNote.Estimate(result, "leaveEarlyMinutes") }) : result;
 }
-public sealed class InteractionUi(MemberInteractions members, ConfigurationManager config)
+public sealed class InteractionUi(MemberInteractions members, ConfigurationManager config, InteractionScope? scope = null)
 {
+    public Embed Card(string text) => MessageCard.From(config.Current?.Settings).Build(text);
+
     public async Task Component(SocketMessageComponent interaction, CancellationToken ct)
     {
-        var parts = interaction.Data.CustomId.Split(':');
+        var customId = scope == null ? interaction.Data.CustomId : scope.Decode(interaction.Data.CustomId);
+        if (customId == null) return;
+        var parts = customId.Split(':');
         if (parts.Length < 2 || !int.TryParse(parts[1], out var orbat) || orbat <= 0) return;
         var author = interaction.User.Id.ToString();
         if (parts is ["availability-edit", _, "absent" or "unsure" or "late_unsure"]) {
             var status = parts[2];
-            var modal = new ModalBuilder().WithTitle(AvailabilityNote.Label(status)).WithCustomId($"availability-save:{orbat}:{status}");
+            var modal = new ModalBuilder().WithTitle(AvailabilityNote.Label(status)).WithCustomId(scope?.Encode($"availability-save:{orbat}:{status}") ?? $"availability-save:{orbat}:{status}");
             if (status == "late_unsure") {
                 modal.AddTextInput("Arriving late (minutes)", "late", required: false, maxLength: 10)
                     .AddTextInput("Leaving early (minutes)", "early", required: false, maxLength: 10);
@@ -95,8 +99,9 @@ public sealed class InteractionUi(MemberInteractions members, ConfigurationManag
             } catch (ApiFailure e) { view = new(Error(e)); }
             catch (ActionFailure e) { view = new("Action unavailable: " + e.Code); }
             await interaction.ModifyOriginalResponseAsync(message => {
-                message.Content = view.Text;
-                message.Components = view.Controls ?? new ComponentBuilder().Build();
+                message.Content = "";
+                message.Embed = Card(view.Text);
+                message.Components = scope?.Encode(view.Controls ?? new ComponentBuilder().Build()) ?? view.Controls ?? new ComponentBuilder().Build();
                 message.AllowedMentions = AllowedMentions.None;
             });
             return;
@@ -114,21 +119,23 @@ public sealed class InteractionUi(MemberInteractions members, ConfigurationManag
                         .WithButton("Late or leaving early", $"availability-edit:{orbat}:late_unsure");
                     if (note.ValueKind != JsonValueKind.Null)
                         buttons.WithButton("Clear", $"availability-clear:{orbat}", ButtonStyle.Danger);
-                    await interaction.FollowupAsync(AvailabilityNote.Describe(note) +
-                        "\n\nChoose a status to replace the whole note. For late arrival or early departure, enter at least one estimate in minutes.",
-                        ephemeral: true, components: buttons.Build(), allowedMentions: AllowedMentions.None); break;
+                    await interaction.FollowupAsync(embed: Card(AvailabilityNote.Describe(note) +
+                        "\n\nChoose a status to replace the whole note. For late arrival or early departure, enter at least one estimate in minutes."),
+                        ephemeral: true, components: scope?.Encode(buttons.Build()) ?? buttons.Build(), allowedMentions: AllowedMentions.None); break;
                 case "availability-clear":
                     await members.Mutate(interaction.Id.ToString(), author, orbat, "availability", HttpMethod.Delete, new { }, ct);
-                    await interaction.FollowupAsync("Availability cleared.", ephemeral: true); break;
+                    await interaction.FollowupAsync(embed: Card("Availability cleared."), ephemeral: true); break;
             }
-        } catch (ApiFailure e) { await interaction.FollowupAsync(Error(e), ephemeral: true, allowedMentions: AllowedMentions.None); }
-        catch (ActionFailure e) { await interaction.FollowupAsync("Action unavailable: " + e.Code, ephemeral: true, allowedMentions: AllowedMentions.None); }
+        } catch (ApiFailure e) { await interaction.FollowupAsync(embed: Card(Error(e)), ephemeral: true, allowedMentions: AllowedMentions.None); }
+        catch (ActionFailure e) { await interaction.FollowupAsync(embed: Card("Action unavailable: " + e.Code), ephemeral: true, allowedMentions: AllowedMentions.None); }
     }
     public async Task Modal(SocketModal modal, CancellationToken ct)
     {
-        var parts = modal.Data.CustomId.Split(':');
+        var customId = scope == null ? modal.Data.CustomId : scope.Decode(modal.Data.CustomId);
+        if (customId == null) return;
+        var parts = customId.Split(':');
         if (parts is not ["availability-save", _, var status] || !int.TryParse(parts[1], out var orbat) || orbat <= 0) {
-            if (parts[0] == "availability-save") await modal.RespondAsync("Reopen Availability and choose a status.", ephemeral: true);
+            if (parts[0] == "availability-save") await modal.RespondAsync(embed: Card("Reopen Availability and choose a status."), ephemeral: true);
             return;
         }
         await modal.DeferAsync(ephemeral: true);
@@ -136,16 +143,16 @@ public sealed class InteractionUi(MemberInteractions members, ConfigurationManag
             var fields = modal.Data.Components.ToDictionary(x => x.CustomId, x => x.Value);
             var note = AvailabilityNote.Parse(status, fields.GetValueOrDefault("reason") ?? "", fields.GetValueOrDefault("late"), fields.GetValueOrDefault("early"));
             await members.Mutate(modal.Id.ToString(), modal.User.Id.ToString(), orbat, "availability", HttpMethod.Patch, note, ct);
-            await modal.FollowupAsync($"Availability saved — {AvailabilityNote.Label(status)}.", ephemeral: true);
-        } catch (ApiFailure e) { await modal.FollowupAsync(Error(e), ephemeral: true, allowedMentions: AllowedMentions.None); }
+            await modal.FollowupAsync(embed: Card($"Availability saved — {AvailabilityNote.Label(status)}."), ephemeral: true);
+        } catch (ApiFailure e) { await modal.FollowupAsync(embed: Card(Error(e)), ephemeral: true, allowedMentions: AllowedMentions.None); }
         catch (ActionFailure e) {
             var message = e.Code switch {
                 "invalid_minutes" => "Use whole minutes from 0 to 2147483647. Reopen Availability to try again.",
                 "timing_required" => "Enter at least one estimate for late arrival or early departure. Reopen Availability to try again.",
                 _ => "Action unavailable: " + e.Code
             };
-            await modal.FollowupAsync(message, ephemeral: true);
+            await modal.FollowupAsync(embed: Card(message), ephemeral: true);
         }
     }
-    private string Error(ApiFailure e) => e.Status == 404 ? "Link your Discord account at " + config.Current?.Settings.WebsiteUrl + " and reopen this flow. The resource may also have been removed." : e.Status == 409 ? "The operation changed or is unavailable. Reopen this flow to fetch current eligibility." : e.Retryable ? "Website unavailable. Nothing is queued for later submission. Reopen the flow after recovery." : "Request rejected: " + e.Code;
+    public string Error(ApiFailure e) => e.Status == 404 ? "Link your Discord account at " + config.Current?.Settings.WebsiteUrl + " and reopen this flow. The resource may also have been removed." : e.Status == 409 ? "The operation changed or is unavailable. Reopen this flow to fetch current eligibility." : e.Retryable ? "Website unavailable. Nothing is queued for later submission. Reopen the flow after recovery." : "Request rejected: " + e.Code;
 }

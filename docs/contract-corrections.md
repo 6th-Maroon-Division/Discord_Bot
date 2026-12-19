@@ -1,5 +1,11 @@
 # Website contract corrections requested
 
+Current local review (2026-12-19): the website and bot implement the corrections
+below in protocol version 2. See [execution protocol and rollout](execution-protocol.md)
+and `PLAN.md` for current behavior and safety limits. The remainder is the original
+snapshot review, preserved as historical context. Deployment and live acceptance
+are unverified; unresolved pre-protocol writes block bot startup.
+
 These findings come from the supplied working-tree source and route/service tests, not a production probe. No website files have been changed. Please correct and document these behaviors in the website repository/OpenAPI before treating production acceptance as complete.
 
 ## General command authorization during lease renewal

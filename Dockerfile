@@ -6,6 +6,7 @@ COPY tests/SixMd.Bot.Tests/SixMd.Bot.Tests.csproj tests/SixMd.Bot.Tests/packages
 RUN dotnet restore SixMd.Bot.sln --locked-mode
 COPY src/ src/
 COPY tests/ tests/
+COPY contracts/discord-settings-cases.json contracts/
 RUN dotnet build SixMd.Bot.sln -c Release --no-restore -m:1 && dotnet run --project tests/SixMd.Bot.Tests -c Release --no-build
 RUN dotnet publish src/SixMd.Bot/SixMd.Bot.csproj -c Release --no-restore -o /out
 

@@ -1,5 +1,11 @@
 # Local validation — 2026-10-04
 
+Latest local baseline (2026-12-19): `bash tools/verify.sh` passed with a clean
+Release build, 91/91 fake-adapter tests and 448/448 outbound schema checks against the current version-2 contract.
+The results below are historical. The later bounded live startup check is in
+[live-smoke-2026-10-07.md](live-smoke-2026-10-07.md); feature acceptance remains
+open. See [the continuation plan](../PLAN.md) for the current website review.
+
 The bot is an integration candidate. These checks use fake adapters and HTTP handlers; they do not establish that the website contract is deployed or that Discord permissions work in a real guild.
 
 | Check | Result |

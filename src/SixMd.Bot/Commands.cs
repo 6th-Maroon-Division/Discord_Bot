@@ -31,6 +31,14 @@ public sealed class CommandExecutor(IWebsite website, StateStore store, Configur
                 case "menu.publish": result = await announcements.PublishMenu(claim, ct); break;
                 case "announcement.publish": case "announcement.refresh": case "announcement.reping": case "announcement.repost": result = await announcements.Command(claim, ct); break;
                 case "timeout.release": await moderation.Release(claim, ct); break;
+                case "moderation.retry":
+                    var retryKey = "reviewed-case:" + claim.Id;
+                    var retryWork = (await store.Read(ct)).Work.GetValueOrDefault(retryKey) ?? new JournalEntry(retryKey, "reviewed.moderation", Wire.Element(new { caseId = claim.Payload.Number("caseId") }));
+                    await moderation.Punish(retryWork, ct, claim); break;
+                case "cleanup.retry":
+                    var cleanupCase = await website.Get<DiscordCase>($"discord/cases/{claim.Payload.Number("caseId")}", ct);
+                    if (!await moderation.Cleanup(cleanupCase, ct)) throw new ActionFailure("cleanup_incomplete", true);
+                    break;
                 case "bulk.preview": case "bulk.execute": await bulk.Run(claim, ct); break;
                 case "join.retry":
                     if (claim.Payload.Number("configRevision") != config.Current!.Revision) throw new ActionFailure("configuration_changed");

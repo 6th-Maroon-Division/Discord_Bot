@@ -2,9 +2,9 @@ using System.Text.Json;
 namespace SixMd.Bot;
 public sealed class MediaDownloader(HttpClient http)
 {
-    public async Task<byte[]> Download(string url, long maximum, Func<Uri, bool> allowed, CancellationToken ct)
+    public async Task<byte[]> Download(string url, long maximum, Func<Uri, bool> allowed, CancellationToken ct, bool allowLoopbackHttp = false)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !allowed(uri) || uri.UserInfo.Length > 0) throw new ActionFailure("media_origin_invalid");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && !(allowLoopbackHttp && uri.Scheme == "http" && uri.IsLoopback)) || !allowed(uri) || uri.UserInfo.Length > 0) throw new ActionFailure("media_origin_invalid");
         try {
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode) throw new ActionFailure("media_inaccessible", (int)response.StatusCode >= 500);
@@ -20,11 +20,13 @@ public sealed class MediaDownloader(HttpClient http)
     public Task<byte[]> Image(string url, string websiteUrl, CancellationToken ct)
     {
         var origin = new Uri(websiteUrl);
-        return Download(url, 8 * 1024 * 1024, u => u.Host == origin.Host && u.Port == origin.Port, ct);
+        return Download(url, 8 * 1024 * 1024, u => u.Host == origin.Host && u.Port == origin.Port && u.Scheme == origin.Scheme, ct, allowLoopbackHttp: origin.IsLoopback && origin.Scheme == "http");
     }
 }
 public sealed class Moderation(IWebsite website, IDiscord discord, StateStore store, ConfigurationManager config, MediaDownloader media, KeyedLocks locks, TimeProvider clock)
 {
+    public static OutgoingMessage LogMessage(int caseId, DiscordSettings settings) =>
+        MessageCard.From(settings).Post($"**Moderation case #{caseId}**\n[Review case]({settings.WebsiteUrl.TrimEnd('/')}/admin/discord)", "case-log:" + caseId);
     public async Task Reconcile(CancellationToken ct)
     {
         var cases = await website.All<DiscordCase>("discord/cases", ct);
@@ -51,7 +53,7 @@ public sealed class Moderation(IWebsite website, IDiscord discord, StateStore st
             var cleanupKey = "cleanup:" + moderationCase.Id;
             if (!s.Work.ContainsKey(cleanupKey)) s.Work[cleanupKey] = new(cleanupKey, "cleanup", Wire.Element(new { caseId = moderationCase.Id })); }, ct);
     }
-    public async Task Punish(JournalEntry work, CancellationToken ct)
+    public async Task Punish(JournalEntry work, CancellationToken ct, DiscordClaimedCommand? reviewed = null)
     {
         config.RequireFresh();
         var caseId = work.Payload.Number("caseId"); var mc = await website.Get<DiscordCase>($"discord/cases/{caseId}", ct);
@@ -59,41 +61,69 @@ public sealed class Moderation(IWebsite website, IDiscord discord, StateStore st
         if (mc.Action == "ban") await store.Change(s => s.BannedMembers.Add(mc.MemberId), ct);
         var state = await store.Read(ct);
         if (mc.ReleasedAt != null || mc.Status == "released" || state.ReleasedCases.Contains(caseId)) { await Cleanup(mc, ct); await store.Put(work with { Phase = "done" }, ct); return; }
-        if (mc.Status == "failed") { await store.Put(work with { Phase = "failed" }, ct); return; }
+        if (mc.Status == "failed" && reviewed == null && string.IsNullOrEmpty(work.Result?.Text("executionToken"))) { await store.Put(work with { Phase = "failed" }, ct); return; }
         if (mc.Status != "applied") {
-            config.RequireFresh();
-            // Recheck website case state immediately before acting. Pending release fences local delayed work.
-            if ((await store.Read(ct)).ReleasedCases.Contains(caseId)) return;
+            var token = work.Result?.Text("executionToken") ?? "";
+            if (work.Phase == "reserved" && token.Length > 0) {
+                // The journal proves dispatch never started. Retire this old authorization
+                // and recheck current policy/roles rather than using it after a restart.
+                await website.Post<JsonElement>($"discord/cases/{caseId}/execution", new { action = "settle", token }, ct);
+                work = work with { Phase = "pending", Result = null, Attempts = work.Attempts + 1 };
+                await store.Put(work, ct); token = "";
+            }
+            if (mc.ReleaseRequestedAt != null && work.Phase is not "executing" and not "uncertain") {
+                if (token.Length > 0) await website.Post<JsonElement>($"discord/cases/{caseId}/execution", new { action = "settle", token }, ct);
+                await store.Put(work with { Phase = "done" }, ct); return;
+            }
             var member = await discord.Member(mc.GuildId, mc.MemberId, ct);
-            if (mc.Action == "ban") {
-                var banned = await discord.IsBanned(mc.GuildId, mc.MemberId, ct);
-                if (!banned && (work.Phase is "executing" or "uncertain")) throw new ActionFailure("uncertain_ban", uncertain: true);
-                if (!banned && (work.Phase is not "executing" and not "uncertain")) { await store.Put(work with { Phase = "executing", Attempts = work.Attempts + 1 }, ct); await discord.Ban(mc.GuildId, mc.MemberId, ct); }
-                await website.Patch<JsonElement>($"discord/cases/{caseId}", new { status = "applied" }, ct);
-            } else {
-                var persisted = work.Result;
-                var appliedAt = persisted is { } result && result.Text("appliedAt").Length > 0 ? DateTimeOffset.Parse(result.Text("appliedAt")) : clock.GetUtcNow();
-                var until = persisted is { } saved && saved.Text("timeoutUntil").Length > 0 ? DateTimeOffset.Parse(saved.Text("timeoutUntil")) : appliedAt.AddHours(Math.Max(24, mc.ConfigSnapshot.TimeoutHours));
-                if (work.Phase is "executing" or "uncertain") {
-                    if (member?.TimeoutUntil is not { } actual || actual < until.AddSeconds(-1)) throw new ActionFailure("uncertain_timeout", uncertain: true);
+            if (token.Length == 0 && work.Phase is "executing" or "uncertain") throw new ActionFailure("legacy_execution_unresolved", uncertain: true);
+            if (token.Length == 0) {
+                JsonElement reservation;
+                try { reservation = await website.Post<JsonElement>($"discord/cases/{caseId}/execution", new { action = "reserve", requestKey = work.Id + ":" + work.Attempts,
+                    version = mc.ExecutionVersion, configRevision = config.Current!.Revision, roleIds = member?.Roles ?? [], commandId = reviewed?.Id, claimToken = reviewed?.ClaimToken, generation = reviewed?.Generation }, ct); }
+                catch (ApiFailure e) when (e.Status == 409) { throw new ActionFailure("punishment_not_authorized"); }
+                token = reservation.Text("token");
+                if (token.Length == 0 || reservation.Flag("replay")) throw new ActionFailure("execution_reconciliation_required", uncertain: true);
+                work = work with { Phase = "reserved", Result = Wire.Element(new { executionToken = token }) };
+                await store.Put(work, ct);
+            }
+            try {
+                if (mc.Action == "ban") {
+                    var banned = await discord.IsBanned(mc.GuildId, mc.MemberId, ct);
+                    if (!banned && (work.Phase is "executing" or "uncertain")) throw new ActionFailure("uncertain_ban", uncertain: true);
+                    if (!banned) { work = work with { Phase = "executing", Attempts = work.Attempts + 1 }; await store.Put(work, ct); await discord.Ban(mc.GuildId, mc.MemberId, ct); }
+                    await website.Patch<JsonElement>($"discord/cases/{caseId}", new { status = "applied", executionToken = token }, ct);
                 } else {
-                    var dispatch = await discord.ApplyTimeout(mc.GuildId, mc.MemberId, TimeSpan.FromHours(Math.Max(24, mc.ConfigSnapshot.TimeoutHours)), async planned => {
-                        await store.Put(work with { Phase = "executing", Result = Wire.Element(new { appliedAt = planned.AppliedAt, timeoutUntil = planned.TimeoutUntil }), Attempts = work.Attempts + 1 }, ct);
-                    }, ct);
-                    appliedAt = dispatch.AppliedAt; until = dispatch.TimeoutUntil;
+                    var persisted = work.Result;
+                    var appliedAt = persisted is { } result && result.Text("appliedAt").Length > 0 ? DateTimeOffset.Parse(result.Text("appliedAt")) : clock.GetUtcNow();
+                    var until = persisted is { } saved && saved.Text("timeoutUntil").Length > 0 ? DateTimeOffset.Parse(saved.Text("timeoutUntil")) : appliedAt.AddHours(Math.Max(24, mc.ConfigSnapshot.TimeoutHours));
+                    if (work.Phase is "executing" or "uncertain") {
+                        if (member?.TimeoutUntil is not { } actual || actual < until.AddSeconds(-1)) throw new ActionFailure("uncertain_timeout", uncertain: true);
+                    } else {
+                        var dispatch = await discord.ApplyTimeout(mc.GuildId, mc.MemberId, TimeSpan.FromHours(Math.Max(24, mc.ConfigSnapshot.TimeoutHours)), async planned => {
+                            work = work with { Phase = "executing", Result = Wire.Element(new { executionToken = token, appliedAt = planned.AppliedAt, timeoutUntil = planned.TimeoutUntil }), Attempts = work.Attempts + 1 };
+                            await store.Put(work, ct);
+                        }, ct);
+                        appliedAt = dispatch.AppliedAt; until = dispatch.TimeoutUntil;
+                    }
+                    await website.Patch<JsonElement>($"discord/cases/{caseId}", new { status = "applied", executionToken = token, appliedAt, timeoutUntil = until }, ct);
                 }
-                await website.Patch<JsonElement>($"discord/cases/{caseId}", new { status = "applied", appliedAt, timeoutUntil = until }, ct);
+            } catch (ActionFailure failure) when (!failure.Uncertain) {
+                // Only a definite rejection can release a reservation for a later attempt.
+                await website.Post<JsonElement>($"discord/cases/{caseId}/execution", new { action = "settle", token }, ct);
+                await store.Put(work with { Phase = "pending", Result = null }, ct);
+                throw;
             }
         }
         await Cleanup(mc, ct); await store.Put(work with { Phase = "done" }, ct);
         var s = config.Current!.Settings;
-        if (s.StaffLogChannelId.Length > 0) await discord.Send(s.StaffLogChannelId, new($"Moderation case #{caseId}: {s.WebsiteUrl.TrimEnd('/')}/admin/discord", "case-log:" + caseId, [], []), ct);
+        if (s.StaffLogChannelId.Length > 0) await discord.Send(s.StaffLogChannelId, LogMessage(caseId, s), ct);
     }
     public async Task ReportFailure(JournalEntry work, CancellationToken ct)
     {
         var id = work.Payload.Number("caseId");
         var current = await website.Get<DiscordCase>($"discord/cases/{id}", ct);
-        if (current.Status == "pending" && current.ReleasedAt == null && current.Action != "exempt") await website.Patch<JsonElement>($"discord/cases/{id}", new { status = "failed" }, ct);
+        if (current.Status == "pending" && current.ReleasedAt == null && current.ReleaseRequestedAt == null && current.Action != "exempt") await website.Patch<JsonElement>($"discord/cases/{id}", new { status = "failed" }, ct);
     }
     public async Task UploadPending(JournalEntry entry, CancellationToken ct)
     {
@@ -163,6 +193,8 @@ public sealed class Moderation(IWebsite website, IDiscord discord, StateStore st
         config.RequireFresh(); var caseId = command.Payload.Number("caseId");
         var mc = await website.Get<DiscordCase>($"discord/cases/{caseId}", ct);
         using var held = await locks.Acquire("member:" + mc.MemberId, ct);
+        try { await website.Post<JsonElement>($"discord/cases/{caseId}/execution", new { action = "release", commandId = command.Id, claimToken = command.ClaimToken, generation = command.Generation }, ct); }
+        catch (ApiFailure e) when (e.Status == 409) { throw new ActionFailure("punishment_unresolved", true); }
         await store.Change(s => s.ReleasedCases.Add(caseId), ct); // persistent fence before clearing Discord timeout
         var member = await discord.Member(mc.GuildId, mc.MemberId, ct);
         if (member?.TimeoutUntil != null) await discord.Timeout(mc.GuildId, mc.MemberId, null, ct);

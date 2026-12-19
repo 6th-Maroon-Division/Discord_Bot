@@ -7,7 +7,7 @@ namespace SixMd.Bot;
 public sealed record MemberState(string Id, string DisplayName, string? Nickname, string[] Roles, DateTimeOffset? TimeoutUntil, bool Banned = false, bool IsOwner = false);
 public sealed record AttachmentData(string Name, string ContentType, string Url, long Size);
 public sealed record MessageState(string Id, string ChannelId, string AuthorId, string Content, DateTimeOffset SentAt, AttachmentData[] Attachments, string? Marker = null);
-public sealed record OutgoingMessage(string Content, string Marker, string[] MentionUsers, string[] MentionRoles, bool MentionEveryone = false, byte[]? Image = null, string? ImageName = null, int? OrbatId = null, string? OrbatUrl = null, bool Signup = false, bool Availability = false, string? Title = null, string? Summary = null, string? Schedule = null);
+public sealed record OutgoingMessage(string Content, string Marker, string[] MentionUsers, string[] MentionRoles, bool MentionEveryone = false, byte[]? Image = null, string? ImageName = null, int? OrbatId = null, string? OrbatUrl = null, bool Signup = false, bool Availability = false, string? Title = null, string? Summary = null, string? Schedule = null, string? InteractionPrefix = null, MessageCard? Card = null);
 public interface IDiscord
 {
     bool Connected { get; }
@@ -29,7 +29,7 @@ public interface IDiscord
     Task Edit(string channel, string id, OutgoingMessage message, CancellationToken ct);
     Task AddReactions(string channel, string id, string[] emoji, CancellationToken ct);
     Task Delete(string channel, string id, CancellationToken ct);
-    Task DirectMessage(string member, string content, CancellationToken ct);
+    Task DirectMessage(string member, string content, MessageCard card, CancellationToken ct);
 }
 public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeoutTransport timeoutTransport) : IDiscord
 {
@@ -130,7 +130,7 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
             if (g.GetRole(Id(role)) == null) issues.Add(new("role_missing", "error", ResourceId: role));
         foreach (var role in s.DefaultRoleIds.Concat(ConfigurationManager.Menus(s).SelectMany(m => m.Entries.Select(e => e.RoleId))))
             if (g.GetRole(Id(role)) is { } r && !RoleSafe(g, r, true)) issues.Add(new("role_unsafe", "error", ResourceId: role));
-        foreach (var channelId in new[] { s.WelcomeChannelId, s.HoneypotChannelId, s.StaffLogChannelId, s.AnnouncementChannelId }.Concat(ConfigurationManager.Menus(s).Select(m => m.ChannelId)).Where(x => x.Length > 0).Distinct()) {
+        foreach (var channelId in new[] { s.WelcomeChannelId, s.HoneypotChannelId, s.StaffLogChannelId, s.AnnouncementChannelId, s.TrainingNotificationChannelId, s.PromotionNotificationChannelId }.Concat(ConfigurationManager.Menus(s).Select(m => m.ChannelId)).Where(x => x.Length > 0).Distinct()) {
             IGuildChannel? channel;
             try { channel = await Call(() => client.Rest.GetChannelAsync(Id(channelId), Options(ct))) as IGuildChannel; }
             catch (ActionFailure) { issues.Add(new("channel_missing", "error", ResourceId: channelId)); continue; }
@@ -199,7 +199,11 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
         }
     }
     private static AllowedMentions Mentions(OutgoingMessage m) => new(m.MentionEveryone ? AllowedMentionTypes.Everyone : AllowedMentionTypes.None) { UserIds = m.MentionUsers.Select(Id).ToList(), RoleIds = m.MentionRoles.Select(Id).ToList(), MentionRepliedUser = false };
-    private static Embed Embed(OutgoingMessage m) { var e = new EmbedBuilder().WithFooter(m.Marker); if (m.Image != null) e.WithImageUrl("attachment://" + m.ImageName);
+    public static Embed BuildEmbed(OutgoingMessage m)
+    {
+        if (m.Card != null && m.OrbatId == null) return m.Card.Build(m.Summary!, m.Title, m.Marker);
+        var e = new EmbedBuilder().WithFooter(m.Marker);
+        if (m.Image != null) e.WithImageUrl("attachment://" + m.ImageName);
         if (m.Title != null) e.WithTitle(m.Title.Length > 256 ? m.Title[..256] : m.Title);
         if (m.Summary != null && m.Summary.Length > 0) e.WithDescription(m.Summary.Length > 4000 ? m.Summary[..4000] : m.Summary);
         if (m.OrbatUrl != null) e.WithUrl(m.OrbatUrl);
@@ -218,12 +222,12 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
             b.WithButton("Availability", $"availability:{id}", ButtonStyle.Secondary, disabled: !m.Availability);
             if (m.OrbatUrl != null) b.WithButton("Open ORBAT", style: ButtonStyle.Link, url: m.OrbatUrl);
         }
-        return b.Build();
+        return m.InteractionPrefix == null ? b.Build() : new InteractionScope(m.InteractionPrefix).Encode(b.Build());
     }
     public async Task<string> Send(string channel, OutgoingMessage message, CancellationToken ct)
     {
         var c = await Channel(channel, ct); await GuardThreadWrite(c, ct);
-        var sent = message.Image == null ? await Call(() => c.SendMessageAsync(message.Content, embed: Embed(message), allowedMentions: Mentions(message), components: Components(message), options: Options(ct))) : await Call(async () => { using var stream = new MemoryStream(message.Image); return await c.SendFileAsync(stream, message.ImageName!, message.Content, embed: Embed(message), allowedMentions: Mentions(message), components: Components(message), options: Options(ct)); });
+        var sent = message.Image == null ? await Call(() => c.SendMessageAsync(message.Content, embed: BuildEmbed(message), allowedMentions: Mentions(message), components: Components(message), options: Options(ct))) : await Call(async () => { using var stream = new MemoryStream(message.Image); return await c.SendFileAsync(stream, message.ImageName!, message.Content, embed: BuildEmbed(message), allowedMentions: Mentions(message), components: Components(message), options: Options(ct)); });
         return sent.Id.ToString();
     }
     public async Task Edit(string channel, string id, OutgoingMessage message, CancellationToken ct)
@@ -231,9 +235,9 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
         var c = await Channel(channel, ct); await GuardThreadWrite(c, ct);
         if (await c.GetMessageAsync(Id(id), options: Options(ct)) is not IUserMessage existing) throw new ActionFailure("message_missing");
         using var stream = message.Image == null ? null : new MemoryStream(message.Image);
-        await Call(() => existing.ModifyAsync(p => { p.Content = message.Content; p.Embed = Embed(message); p.AllowedMentions = Mentions(message); p.Components = Components(message); if (stream != null) { p.Attachments = new[] { new FileAttachment(stream, message.ImageName!) }; } }, Options(ct)));
+        await Call(() => existing.ModifyAsync(p => { p.Content = message.Content; p.Embed = BuildEmbed(message); p.AllowedMentions = Mentions(message); p.Components = Components(message); if (stream != null) { p.Attachments = new[] { new FileAttachment(stream, message.ImageName!) }; } }, Options(ct)));
     }
     public async Task AddReactions(string channel, string id, string[] emoji, CancellationToken ct) { var c = await Channel(channel, ct); await GuardThreadWrite(c, ct); if (await c.GetMessageAsync(Id(id), options: Options(ct)) is not IUserMessage m) throw new ActionFailure("message_missing"); foreach (var e in emoji) await Call(() => m.AddReactionAsync(Emote.TryParse(e, out var emote) ? emote : new Emoji(e), Options(ct))); }
     public async Task Delete(string channel, string id, CancellationToken ct) { var c = await Channel(channel, ct); await Call(() => c.DeleteMessageAsync(Id(id), Options(ct))); }
-    public async Task DirectMessage(string member, string content, CancellationToken ct) { var user = await Call(() => client.GetUserAsync(Id(member), options: Options(ct)).AsTask()) ?? throw new ActionFailure("alert_user_missing"); await Call(() => user.SendMessageAsync(content, allowedMentions: AllowedMentions.None, options: Options(ct))); }
+    public async Task DirectMessage(string member, string content, MessageCard card, CancellationToken ct) { var user = await Call(() => client.GetUserAsync(Id(member), options: Options(ct)).AsTask()) ?? throw new ActionFailure("alert_user_missing"); await Call(() => user.SendMessageAsync(embed: card.Build(content), allowedMentions: AllowedMentions.None, options: Options(ct))); }
 }

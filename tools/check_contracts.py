@@ -2,7 +2,7 @@
 """Validate fake-adapter outbound requests against the unmodified website OpenAPI."""
 import json, pathlib, re, sys, urllib.parse, yaml, jsonschema
 root=pathlib.Path(__file__).resolve().parents[1]
-spec_path=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else root/'discord-bot-handoff-2026-10-04/openapi.yaml'
+spec_path=pathlib.Path(sys.argv[2]) if len(sys.argv)>2 else root/'contracts/openapi.yaml'
 spec=yaml.safe_load(spec_path.read_text())
 requests=json.loads(pathlib.Path(sys.argv[1] if len(sys.argv)>1 else '/tmp/sixmd-contract-requests.json').read_text())
 resolver=jsonschema.RefResolver.from_schema(spec)

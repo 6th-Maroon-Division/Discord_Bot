@@ -34,11 +34,11 @@ public static class Nicknames
     {
         var template = Template(format, CurrentRank(linked));
         var parts = template.Split("{name}");
-        if (parts.Length != 2) return Fit(template.Replace("{name}", linked.Username), 32);
+        if (parts.Length != 2) return Fit(template.Replace("{name}", (linked.Username ?? "")), 32);
         var available = 32 - parts[0].Length - parts[1].Length;
-        var name = available > 0 ? Fit(linked.Username, available) : "";
+        var name = available > 0 ? Fit((linked.Username ?? ""), available) : "";
         // Keep the member identifiable even when the configured decoration consumes the full limit.
-        return name.Length == 0 ? Fit(linked.Username, 32) : parts[0] + name + parts[1];
+        return name.Length == 0 ? Fit((linked.Username ?? ""), 32) : parts[0] + name + parts[1];
     }
 
     public static string? EditedName(string format, DiscordMember linked, IEnumerable<JsonElement> mappings, string nickname, string? previousDisplay)
@@ -60,7 +60,7 @@ public static class Nicknames
         }
 
         var name = Strip(nickname);
-        if (name.Length == 0 || name == linked.Username || name == Strip(Render(format, linked))
+        if (name.Length == 0 || name == (linked.Username ?? "") || name == Strip(Render(format, linked))
             || previousDisplay != null && name == Strip(previousDisplay)) return null;
         return name;
     }

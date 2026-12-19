@@ -23,7 +23,8 @@ public sealed class ConfigurationManager(IWebsite website, StateStore store, IDi
         var state = await store.Read(ct);
         RankMappings = state.RankMappings;
         var cached = state.Configuration;
-        if (cached != null) { Validate(cached.Snapshot); Current = cached.Snapshot; VerifiedAt = cached.VerifiedAt; }
+        // A protocol upgrade needs a fresh website snapshot; preserve all recovery work.
+        if (cached != null && cached.Snapshot.SchemaVersion == 2) { Validate(cached.Snapshot); Current = cached.Snapshot; VerifiedAt = cached.VerifiedAt; }
     }
     public async Task Verify(CancellationToken ct)
     {
@@ -49,31 +50,37 @@ public sealed class ConfigurationManager(IWebsite website, StateStore store, IDi
         var inventory = await discord.Observe(Current.Settings, ct); Inventory = inventory;
         var issues = inventory.Issues.Concat(ValidationIssues).Concat(Fresh ? [] : new[] { new Issue("configuration_stale", "error") }).Take(100).ToArray();
         await website.Post<JsonElement>("discord/heartbeat", new {
-            guildId = Current.Settings.GuildId, appliedRevision = Current.Revision, botVersion = "0.1.0", health = ValidationIssues.Length > 0 ? "configuration_failed" : Fresh && issues.Length == 0 ? "healthy" : "degraded",
+            guildId = Current.Settings.GuildId, appliedRevision = Current.Revision, botVersion = "0.2.0", health = ValidationIssues.Length > 0 ? "configuration_failed" : Fresh && issues.Length == 0 ? "healthy" : "degraded",
             metadata = new { roles = inventory.Roles.Take(1000), channels = inventory.Channels.Take(1000) }, metadataObservedAt = inventory.ObservedAt,
-            diagnostics = new { configRevision = Current.Revision, supportedSchemaVersions = new[] { 1 }, pendingCount = state.Work.Values.Count(w => w.Phase is not ("done" or "failed" or "superseded")), failedCount = state.Work.Values.Count(w => w.Phase == "failed"), issues,
+            diagnostics = new { configRevision = Current.Revision, supportedSchemaVersions = new[] { 2 }, pendingCount = state.Work.Values.Count(w => w.Phase is not ("done" or "failed" or "superseded")), failedCount = state.Work.Values.Count(w => w.Phase == "failed"), issues,
                 permissions = inventory.Permissions.Select(p => new { capability = p.CapabilityName, granted = p.Granted }) }
         }, ct);
     }
     public static RoleMenu[] Menus(DiscordSettings s) => s.Menus.Select(m => m.Deserialize<RoleMenu>(Wire.Json) ?? throw new ActionFailure("invalid_menu")).ToArray();
     public static void Validate(DiscordConfig c)
     {
-        if (c.SchemaVersion != 1) throw new ActionFailure("unsupported_schema");
+        if (c.SchemaVersion != 2) throw new ActionFailure("unsupported_schema");
         if (c.Revision < 0 || c.Settings == null) throw new ActionFailure("invalid_configuration");
         var settings = Wire.Element(c.Settings);
         using var schema = JsonDocument.Parse(typeof(ConfigurationManager).Assembly.GetManifestResourceStream("SixMd.Bot.config-schema.json")!);
         CheckSchema(settings, schema.RootElement);
         var s = c.Settings;
         if (s.FreshnessSeconds < s.PollSeconds || !Regex.IsMatch(s.RetryDelays, "^[0-9]+(,[0-9]+){4}$") || s.RetryDelays.Split(',').Any(x => !int.TryParse(x, out var n) || n < 1 || n > 86400) || !s.NicknameFormat.Contains("{name}") || !s.NicknameFormat.Contains("{rank}")) throw new ActionFailure("invalid_configuration");
-        foreach (var key in new[] { "guildId", "welcomeChannelId", "recruiterRoleId", "recruitLobbyId", "rulesChannelId", "announcementChannelId", "honeypotChannelId", "staffLogChannelId" }) {
+        foreach (var key in new[] { "guildId", "welcomeChannelId", "recruiterRoleId", "recruitLobbyId", "rulesChannelId", "announcementChannelId", "honeypotChannelId", "staffLogChannelId", "trainingNotificationChannelId", "promotionNotificationChannelId" }) {
             var value = settings.Text(key);
             if (value.Length > 0 && (!Regex.IsMatch(value, "^[0-9]{17,20}$") || !ulong.TryParse(value, out _))) throw new ActionFailure("invalid_snowflake");
         }
         foreach (var url in new[] { s.WebsiteUrl, s.GuidebookUrl }.Where(u => u.Length > 0)) if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not "http" and not "https" || uri.UserInfo.Length > 0) throw new ActionFailure("invalid_url");
+        foreach (var url in new[] { s.WelcomeThumbnailUrl, s.WelcomeBannerUrl }.Where(u => u.Length > 0))
+            if (!Regex.IsMatch(url, @"^https://[^\s\\/]+(?:/[^\s\\]*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                || !Uri.TryCreate(url, UriKind.Absolute, out var image) || image.UserInfo.Length > 0)
+                throw new ActionFailure("invalid_url");
         foreach (var color in new[] { s.AvailableColor, s.PartialColor, s.FullColor }) if (!Regex.IsMatch(color, "^#[0-9a-fA-F]{6}$")) throw new ActionFailure("invalid_color");
         var menus = Menus(s); var roles = menus.SelectMany(m => m.Entries.Select(e => e.RoleId)).ToArray();
         if (menus.Select(m => m.Id).Distinct().Count() != menus.Length || roles.Distinct().Count() != roles.Length || menus.Any(m => m.Entries.Select(e => e.Emoji).Distinct().Count() != m.Entries.Length) || roles.Intersect(s.DefaultRoleIds.Concat(s.MembershipRoleIds).Concat(s.ExemptRoleIds).Append(s.RecruiterRoleId)).Any() || s.DefaultRoleIds.Intersect(s.MembershipRoleIds).Any()) throw new ActionFailure("protected_menu_role");
-        var enabled = s.WelcomeEnabled || s.AnnouncementsEnabled || s.HoneypotEnabled || s.NicknameSync || s.RankRoleSync || menus.Length > 0 || s.DefaultRoleIds.Length > 0;
+        foreach (var role in s.DefaultRoleIds.Concat(s.MembershipRoleIds).Concat(s.ExemptRoleIds).Concat(s.ExemptUserIds).Concat(s.MentionRoleIds).Concat(s.SyncExemptUserIds).Concat(menus.SelectMany(m => m.Entries.Select(e => e.RoleId))).Concat(menus.Select(m => m.ChannelId)))
+            if (!ulong.TryParse(role, out _)) throw new ActionFailure("invalid_snowflake");
+        var enabled = s.WelcomeEnabled || s.AnnouncementsEnabled || s.HoneypotEnabled || s.NicknameSync || s.RankRoleSync || s.TrainingNotificationChannelId.Length > 0 || s.PromotionNotificationChannelId.Length > 0 || menus.Length > 0 || s.DefaultRoleIds.Length > 0;
         if (enabled && (s.GuildId.Length == 0 || s.WebsiteUrl.Length == 0) || s.WelcomeEnabled && s.WelcomeChannelId.Length == 0 || s.AnnouncementsEnabled && s.AnnouncementChannelId.Length == 0 || s.HoneypotEnabled && (s.HoneypotChannelId.Length == 0 || s.StaffLogChannelId.Length == 0 || s.MembershipRoleIds.Length == 0)) throw new ActionFailure("missing_configuration");
     }
     private static void CheckSchema(JsonElement value, JsonElement schema)

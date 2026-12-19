@@ -2,9 +2,9 @@
 """Generate website-owned DTOs; no website implementation is copied."""
 import pathlib, yaml
 root=pathlib.Path(__file__).resolve().parents[1]
-schemas=yaml.safe_load((root/'discord-bot-handoff-2026-10-04/openapi.yaml').read_text())['components']['schemas']
+schemas=yaml.safe_load((root/'contracts/openapi.yaml').read_text())['components']['schemas']
 names=['DiscordSettings','DiscordConfig','DiscordClaimedCommand','DiscordMember','DiscordCase','DiscordBulkRoleAction','DiscordBulkRolePage','DiscordAnnouncementReference','DiscordRoleMenu','DiscordMenuEntry','DiscordRetention']
-out=['#nullable enable','// Generated from handoff openapi.yaml by tools/generate_contracts.py.','using System.Text.Json;','using System.Text.Json.Serialization;','namespace SixMd.Bot;']
+out=['#nullable enable','// Generated from contracts/openapi.yaml by tools/generate_contracts.py.','using System.Text.Json;','using System.Text.Json.Serialization;','namespace SixMd.Bot;']
 def typ(s):
  if 'anyOf' in s:return 'JsonElement?' if any(x.get('type')=='null' for x in s['anyOf']) else 'JsonElement'
  if '$ref' in s: return s['$ref'].split('/')[-1] if s['$ref'].split('/')[-1] in names else 'JsonElement'
@@ -18,6 +18,8 @@ for n in names:
  out.append('public sealed record '+n+' {')
  for k,s in schemas[n].get('properties',{}).items():
   ty=typ(s); init=' = null!;' if ty=='string' or ty.endswith('[]') or ty.startswith('Discord') else ''
+  if ty=='string' and s.get('default')=='' and k not in schemas[n].get('required',[]):init=' = "";'
+  if isinstance(s.get('default'), int) and not isinstance(s.get('default'),bool):init=' = '+str(s['default'])+';'
   out.append(('    [JsonRequired] ' if k in schemas[n].get('required',[]) else '    ') + f'[JsonPropertyName("{k}")] public {ty} {k[0].upper()+k[1:]} {{ get; init; }}{init}')
  out.append('}')
 (root/'src/SixMd.Bot/Contracts.g.cs').write_text('\n'.join(out)+'\n')

@@ -1,0 +1,143 @@
+[
+  {
+    "name": "disabled defaults",
+    "patch": {},
+    "valid": true
+  },
+  {
+    "name": "credential-bearing URL",
+    "patch": {
+      "websiteUrl": "https://user:secret@example.invalid"
+    },
+    "valid": false
+  },
+  {
+    "name": "non-http URL",
+    "patch": {
+      "guidebookUrl": "file:///tmp/guide"
+    },
+    "valid": false
+  },
+  {
+    "name": "missing nickname placeholder",
+    "patch": {
+      "nicknameFormat": "{name}"
+    },
+    "valid": false
+  },
+  {
+    "name": "short freshness",
+    "patch": {
+      "pollSeconds": 1000,
+      "freshnessSeconds": 60
+    },
+    "valid": false
+  },
+  {
+    "name": "zero retry delay",
+    "patch": {
+      "retryDelays": "0,1,2,3,4"
+    },
+    "valid": false
+  },
+  {
+    "name": "excessive retry delay",
+    "patch": {
+      "retryDelays": "1,2,3,4,86401"
+    },
+    "valid": false
+  },
+  {
+    "name": "wrong retry count",
+    "patch": {
+      "retryDelays": "1,2"
+    },
+    "valid": false
+  },
+  {
+    "name": "invalid channel",
+    "patch": {
+      "trainingNotificationChannelId": "123"
+    },
+    "valid": false
+  },
+  {
+    "name": "notification routing",
+    "patch": {
+      "trainingNotificationChannelId": "100000000000000011",
+      "promotionNotificationChannelId": "100000000000000012",
+      "guildId": "100000000000000001",
+      "websiteUrl": "https://example.invalid"
+    },
+    "valid": true
+  },
+  {
+    "name": "snowflake overflow",
+    "patch": {
+      "guildId": "99999999999999999999"
+    },
+    "valid": false
+  },
+  {
+    "name": "bad color",
+    "patch": {
+      "fullColor": "red"
+    },
+    "valid": false
+  },
+  {
+    "name": "duplicate default roles",
+    "patch": {
+      "defaultRoleIds": [
+        "100000000000000011",
+        "100000000000000011"
+      ]
+    },
+    "valid": false
+  },
+  {
+    "name": "missing feature destination",
+    "patch": {
+      "guildId": "100000000000000001",
+      "websiteUrl": "https://example.invalid",
+      "welcomeEnabled": true
+    },
+    "valid": false
+  },
+  {
+    "name": "URL length bound",
+    "patch": {
+      "guidebookUrl": "https://example.invalid/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "valid": false
+  },
+  {
+    "name": "welcome images",
+    "patch": {
+      "welcomeThumbnailUrl": "https://example.invalid/logo.png",
+      "welcomeBannerUrl": "https://example.invalid/banner.jpg?v=2"
+    },
+    "valid": true
+  },
+  {
+    "name": "insecure welcome banner",
+    "patch": {
+      "welcomeBannerUrl": "http://example.invalid/banner.jpg"
+    },
+    "valid": false
+  },
+  {
+    "name": "private welcome credentials",
+    "patch": {
+      "welcomeThumbnailUrl": "https://user@example.invalid/logo.png"
+    },
+    "valid": false
+  },
+  {
+    "name": "malformed welcome logo",
+    "patch": {
+      "welcomeThumbnailUrl": "https://example.invalid/bad image.png"
+    },
+    "valid": false
+  }
+]

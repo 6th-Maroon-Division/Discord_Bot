@@ -5,6 +5,7 @@
 .codex
 .aws
 .env
+.env.*
 state
 discord-bot-handoff-2026-10-04
 docs

@@ -75,11 +75,11 @@ internal sealed class FakeDiscord : IDiscord
     public Task Delete(string channel, string id, CancellationToken ct) { Calls.Add("delete:" + id); if (FailDelete) throw new ActionFailure("permission_denied"); Messages.Remove(id); return Task.CompletedTask; }
     public List<(string Member, string Content)> DirectMessages { get; } = [];
     public Func<string, ActionFailure?>? DmFailure { get; set; }
-    public Task DirectMessage(string member, string content, CancellationToken ct)
+    public Task DirectMessage(string member, string content, MessageCard card, CancellationToken ct)
     {
         Calls.Add("dm:" + member);
         if (DmFailure?.Invoke(member) is { } failure) throw failure;
-        DirectMessages.Add((member, content));
+        DirectMessages.Add((member, card.Build(content).Description));
         return Task.CompletedTask;
     }
 }
@@ -100,7 +100,7 @@ internal sealed class Fixture : IDisposable
     {
         var path = Path.Combine(AppContext.BaseDirectory, "settings-defaults.json");
         var settings = JsonSerializer.Deserialize<DiscordSettings>(File.ReadAllText(path), Wire.Json)! with { GuildId = Guild, WebsiteUrl = "https://website.invalid", WelcomeEnabled = true, WelcomeChannelId = Channel, DefaultRoleIds = [Role1, Role2] };
-        Snapshot = new() { SchemaVersion = 1, Revision = 7, Settings = settings };
+        Snapshot = new() { SchemaVersion = 2, Revision = 7, Settings = settings };
         Website.Handler = (_, requestPath, _, _) => requestPath == "discord/config" ? Snapshot : requestPath.StartsWith("discord/members") || requestPath.StartsWith("ranks/discord-roles") ? Array.Empty<object>() : new { };
         Discord.Now = Clock.GetUtcNow;
         Discord.Users[Member] = new(Member, "Member", null, [], null);

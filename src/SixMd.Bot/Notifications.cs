@@ -35,7 +35,7 @@ public sealed class Notifications(IWebsite website, IDiscord discord, StateStore
             || rank.Number("id") <= 0 || rank.Number("id") != ev.Payload.Number("newRankId")) return;
         config.RequireFresh();
         var message = $"**Promotion confirmed**\nCongratulations! You’ve been promoted to **{Label(rank.Text("name"))}**.\n[View your profile]({Site}/profile)";
-        await Deliver(eventId, member, "promotionAnnouncements", message, null, null, ct);
+        await Deliver(eventId, member, "promotionAnnouncements", message, config.Current!.Settings.PromotionNotificationChannelId, null, ct);
     }
 
     private static DateTimeOffset? Timestamp(JsonElement source, string key) =>
@@ -88,18 +88,17 @@ public sealed class Notifications(IWebsite website, IDiscord discord, StateStore
         var legacyPrefix = $"notification:event:training:{ev.Id}:";
         var prior = (await store.Read(ct)).Work;
         var linked = (await website.All<DiscordMember>("discord/members", ct)).ToLookup(m => m.UserId);
-        foreach (var attendee in session.Items("attendees")) {
-            if (cancelled) {
-                // Members removed before session cancellation also have status "cancelled".
-                if (attendee.Text("status") != "cancelled" || Timestamp(session, "cancelledAt") is not { } cancelledAt
-                    || Timestamp(attendee, "updatedAt") is not { } changedAt || changedAt < cancelledAt) continue;
-            } else if (attendee.Text("status") is not ("scheduled" or "attended")) continue;
+        // A cancellation snapshot preserves request identities after the website clears links.
+        // Legacy events without a snapshot cannot establish the exact recipient set.
+        var recipients = cancelled ? ev.Payload.Items("recipients") : session.Items("attendees");
+        foreach (var attendee in recipients) {
+            if (!cancelled && attendee.Text("status") is not ("scheduled" or "attended")) continue;
             if (reminder && ev.Payload.Number("reminderRosterId") is > 0 and var last && attendee.Number("id") > last) continue;
             var member = linked[attendee.Number("userId")].FirstOrDefault();
             if (member == null || prior.ContainsKey($"{legacyPrefix}{member.DiscordId}:dmEnabled")) continue;
             int? request = attendee.TryGetProperty("trainingRequestId", out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : null;
             var link = request != null ? $"[Open training request]({Site}/trainings/requests/{request})" : $"[View my training]({Site}/profile?tab=trainings)";
-            await Deliver(key, member, type, message + "\n" + link, null, request, ct);
+            await Deliver(key, member, type, message + "\n" + link, config.Current!.Settings.TrainingNotificationChannelId, request, ct);
         }
     }
 
@@ -128,8 +127,9 @@ public sealed class Notifications(IWebsite website, IDiscord discord, StateStore
                 "executing", (prior?.Attempts ?? 0) + 1);
             await store.Put(effect, ct);
             try {
-                if (method == "dmEnabled") await discord.DirectMessage(member.DiscordId, message, ct);
-                else await discord.Send(channelId!, new($"<@{member.DiscordId}> " + message, key, [member.DiscordId], []), ct);
+                var style = MessageCard.From(config.Current!.Settings);
+                if (method == "dmEnabled") await discord.DirectMessage(member.DiscordId, message, style, ct);
+                else await discord.Send(channelId!, style.Post(message, key, [member.DiscordId]) with { Content = $"<@{member.DiscordId}>" }, ct);
             } catch (ActionFailure e) {
                 var retry = e.Retryable && !e.Uncertain && effect.Attempts < 6;
                 await store.Put(effect with { Phase = retry ? "retry" : "failed", ErrorCode = e.Uncertain ? "delivery_uncertain" : e.Code }, CancellationToken.None);

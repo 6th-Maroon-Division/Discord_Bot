@@ -1,6 +1,355 @@
 {
   "type": "object",
   "additionalProperties": false,
+  "properties": {
+    "guildId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "websiteUrl": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500
+    },
+    "defaultRoleIds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{17,20}$"
+      }
+    },
+    "joinRetryFirstSeconds": {
+      "type": "integer",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "joinRetrySecondSeconds": {
+      "type": "integer",
+      "default": 30,
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "welcomeEnabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "welcomeReturning": {
+      "type": "boolean",
+      "default": true
+    },
+    "welcomeChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "recruiterRoleId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "recruitLobbyId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "rulesChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "guidebookUrl": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500
+    },
+    "welcomeThumbnailUrl": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500
+    },
+    "welcomeBannerUrl": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500
+    },
+    "welcomeTemplate": {
+      "type": "string",
+      "default": "**From the 6MD recruitment team,**\nHey {member}, welcome to **{server}**! Sit tight and {recruiter_role} will give you an introduction. Questions? Visit {recruit_lobby}. [Guidebook]({guidebook_url}) | Rules: {rules_channel}",
+      "maxLength": 1800
+    },
+    "announcementsEnabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "trainingNotificationChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "promotionNotificationChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "announcementChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "allowEveryoneMention": {
+      "type": "boolean",
+      "default": false
+    },
+    "mentionRoleIds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{17,20}$"
+      }
+    },
+    "announcementTemplate": {
+      "type": "string",
+      "default": "{orbat} ORBAT is out!",
+      "maxLength": 1800
+    },
+    "signupEnabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "availabilityEnabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "updateBatchSeconds": {
+      "type": "integer",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 300
+    },
+    "availableColor": {
+      "type": "string",
+      "default": "#334155",
+      "maxLength": 500,
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "partialColor": {
+      "type": "string",
+      "default": "#92400e",
+      "maxLength": 500,
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "fullColor": {
+      "type": "string",
+      "default": "#166534",
+      "maxLength": 500,
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "honeypotEnabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "honeypotChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "membershipRoleIds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{17,20}$"
+      }
+    },
+    "exemptRoleIds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{17,20}$"
+      }
+    },
+    "exemptUserIds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{17,20}$"
+      }
+    },
+    "timeoutHours": {
+      "type": "integer",
+      "default": 24,
+      "minimum": 24,
+      "maximum": 672
+    },
+    "staffLogChannelId": {
+      "type": "string",
+      "default": "",
+      "maxLength": 500,
+      "pattern": "^(?:|[0-9]{17,20})$"
+    },
+    "nicknameSync": {
+      "type": "boolean",
+      "default": false
+    },
+    "rankRoleSync": {
+      "type": "boolean",
+      "default": false
+    },
+    "nicknameFormat": {
+      "type": "string",
+      "default": "[{rank}] {name}",
+      "maxLength": 500
+    },
+    "syncExemptUserIds": {
+      "type": "array",
+      "default": [],
+      "maxItems": 100,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{17,20}$"
+      }
+    },
+    "pollSeconds": {
+      "type": "integer",
+      "default": 60,
+      "minimum": 10,
+      "maximum": 3600
+    },
+    "freshnessSeconds": {
+      "type": "integer",
+      "default": 900,
+      "minimum": 60,
+      "maximum": 86400
+    },
+    "heartbeatSeconds": {
+      "type": "integer",
+      "default": 60,
+      "minimum": 10,
+      "maximum": 300
+    },
+    "reconcileSeconds": {
+      "type": "integer",
+      "default": 3600,
+      "minimum": 60,
+      "maximum": 86400
+    },
+    "requestTimeoutSeconds": {
+      "type": "integer",
+      "default": 30,
+      "minimum": 5,
+      "maximum": 120
+    },
+    "retryDelays": {
+      "type": "string",
+      "default": "5,15,60,300,900",
+      "maxLength": 500,
+      "pattern": "^[0-9]+(,[0-9]+){4}$"
+    },
+    "retryJitterSeconds": {
+      "type": "integer",
+      "default": 2,
+      "minimum": 0,
+      "maximum": 60
+    },
+    "menus": {
+      "type": "array",
+      "maxItems": 25,
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "channelId": {
+            "type": "string",
+            "pattern": "^[0-9]{17,20}$"
+          },
+          "singleChoice": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "emoji": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "\\S"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "\\S"
+                },
+                "roleId": {
+                  "type": "string",
+                  "pattern": "^[0-9]{17,20}$"
+                }
+              },
+              "required": [
+                "emoji",
+                "label",
+                "roleId"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "channelId",
+          "singleChoice",
+          "entries"
+        ]
+      }
+    }
+  },
   "required": [
     "guildId",
     "websiteUrl",
@@ -16,6 +365,8 @@
     "guidebookUrl",
     "welcomeTemplate",
     "announcementsEnabled",
+    "trainingNotificationChannelId",
+    "promotionNotificationChannelId",
     "announcementChannelId",
     "allowEveryoneMention",
     "mentionRoleIds",
@@ -46,357 +397,14 @@
     "retryJitterSeconds",
     "menus"
   ],
-  "properties": {
-    "guildId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Discord server ID",
-      "default": ""
-    },
-    "websiteUrl": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Website URL",
-      "default": ""
-    },
-    "defaultRoleIds": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[0-9]{17,20}$"
-      },
-      "maxItems": 100,
-      "uniqueItems": true,
-      "description": "Default join roles",
-      "default": []
-    },
-    "joinRetryFirstSeconds": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 3600,
-      "description": "First join-role retry delay (seconds)",
-      "default": 10
-    },
-    "joinRetrySecondSeconds": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 3600,
-      "description": "Second retry delay (seconds)",
-      "default": 30
-    },
-    "welcomeEnabled": {
-      "type": "boolean",
-      "description": "Welcome members on joining",
-      "default": false
-    },
-    "welcomeReturning": {
-      "type": "boolean",
-      "description": "Welcome returning members",
-      "default": true
-    },
-    "welcomeChannelId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Welcome channel",
-      "default": ""
-    },
-    "recruiterRoleId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Recruiter role",
-      "default": ""
-    },
-    "recruitLobbyId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Recruitment lobby channel",
-      "default": ""
-    },
-    "rulesChannelId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Rules channel",
-      "default": ""
-    },
-    "guidebookUrl": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Guidebook URL",
-      "default": ""
-    },
-    "welcomeTemplate": {
-      "type": "string",
-      "maxLength": 1800,
-      "description": "Welcome message",
-      "default": "**From the 6MD recruitment team,**\nHey {member}, welcome to **{server}**! Sit tight and {recruiter_role} will give you an introduction. Questions? Visit {recruit_lobby}. [Guidebook]({guidebook_url}) | Rules: {rules_channel}"
-    },
-    "announcementsEnabled": {
-      "type": "boolean",
-      "description": "Enable mission announcements",
-      "default": false
-    },
-    "announcementChannelId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Mission channel",
-      "default": ""
-    },
-    "allowEveryoneMention": {
-      "type": "boolean",
-      "description": "Allow an explicit everyone ping",
-      "default": false
-    },
-    "mentionRoleIds": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[0-9]{17,20}$"
-      },
-      "maxItems": 100,
-      "uniqueItems": true,
-      "description": "Allowed mention roles",
-      "default": []
-    },
-    "announcementTemplate": {
-      "type": "string",
-      "maxLength": 1800,
-      "description": "Default mission message ({orbat})",
-      "default": "{orbat} ORBAT is out!"
-    },
-    "signupEnabled": {
-      "type": "boolean",
-      "description": "Enable Discord signup buttons",
-      "default": true
-    },
-    "availabilityEnabled": {
-      "type": "boolean",
-      "description": "Enable availability buttons",
-      "default": true
-    },
-    "updateBatchSeconds": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 300,
-      "description": "Roster refresh batching (seconds)",
-      "default": 5
-    },
-    "availableColor": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Empty slot color",
-      "default": "#334155"
-    },
-    "partialColor": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Partially filled slot color",
-      "default": "#92400e"
-    },
-    "fullColor": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Assigned slot color",
-      "default": "#166534"
-    },
-    "honeypotEnabled": {
-      "type": "boolean",
-      "description": "Enable honeypot enforcement",
-      "default": false
-    },
-    "honeypotChannelId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Honeypot channel",
-      "default": ""
-    },
-    "membershipRoleIds": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[0-9]{17,20}$"
-      },
-      "maxItems": 100,
-      "uniqueItems": true,
-      "description": "Membership roles (Regulars, Retired, Friend of Group, Joint-operations)",
-      "default": []
-    },
-    "exemptRoleIds": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[0-9]{17,20}$"
-      },
-      "maxItems": 100,
-      "uniqueItems": true,
-      "description": "Exempt roles",
-      "default": []
-    },
-    "exemptUserIds": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[0-9]{17,20}$"
-      },
-      "maxItems": 100,
-      "uniqueItems": true,
-      "description": "Exempt Discord users",
-      "default": []
-    },
-    "timeoutHours": {
-      "type": "integer",
-      "minimum": 24,
-      "maximum": 672,
-      "description": "Timeout duration (hours)",
-      "default": 24
-    },
-    "staffLogChannelId": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Staff log channel",
-      "default": ""
-    },
-    "nicknameSync": {
-      "type": "boolean",
-      "description": "Synchronize names",
-      "default": false
-    },
-    "rankRoleSync": {
-      "type": "boolean",
-      "description": "Synchronize rank roles",
-      "default": false
-    },
-    "nicknameFormat": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Discord nickname format",
-      "default": "[{rank}] {name}"
-    },
-    "syncExemptUserIds": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[0-9]{17,20}$"
-      },
-      "maxItems": 100,
-      "uniqueItems": true,
-      "description": "Synchronization-exempt users",
-      "default": []
-    },
-    "pollSeconds": {
-      "type": "integer",
-      "minimum": 10,
-      "maximum": 3600,
-      "description": "Configuration polling (seconds)",
-      "default": 60
-    },
-    "freshnessSeconds": {
-      "type": "integer",
-      "minimum": 60,
-      "maximum": 86400,
-      "description": "Offline configuration lifetime (seconds)",
-      "default": 900
-    },
-    "heartbeatSeconds": {
-      "type": "integer",
-      "minimum": 10,
-      "maximum": 300,
-      "description": "Heartbeat interval (seconds)",
-      "default": 60
-    },
-    "reconcileSeconds": {
-      "type": "integer",
-      "minimum": 60,
-      "maximum": 86400,
-      "description": "Reconciliation interval (seconds)",
-      "default": 3600
-    },
-    "requestTimeoutSeconds": {
-      "type": "integer",
-      "minimum": 5,
-      "maximum": 120,
-      "description": "API request timeout (seconds)",
-      "default": 30
-    },
-    "retryDelays": {
-      "type": "string",
-      "maxLength": 500,
-      "description": "Retry delays in seconds (five comma-separated values)",
-      "default": "5,15,60,300,900"
-    },
-    "retryJitterSeconds": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 60,
-      "description": "Maximum added retry jitter (seconds)",
-      "default": 2
-    },
-    "menus": {
-      "type": "array",
-      "maxItems": 25,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "title",
-          "description",
-          "channelId",
-          "singleChoice",
-          "entries"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
-          },
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 1000
-          },
-          "channelId": {
-            "type": "string",
-            "pattern": "^[0-9]{17,20}$"
-          },
-          "singleChoice": {
-            "type": "boolean"
-          },
-          "entries": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 20,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "emoji",
-                "label",
-                "roleId"
-              ],
-              "properties": {
-                "emoji": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 100
-                },
-                "label": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 100
-                },
-                "roleId": {
-                  "type": "string",
-                  "pattern": "^[0-9]{17,20}$"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+  "x-semantic-rules": [
+    "URLs must be HTTP(S) without credentials",
+    "Welcome images require HTTPS when set",
+    "Snowflakes fit an unsigned 64-bit integer",
+    "Five retry delays are each 1\u201386400 seconds",
+    "Nickname format contains {rank} and {name}",
+    "Freshness covers polling",
+    "Menu/category/emoji/role uniqueness and protected-role separation",
+    "Enabled features require guild, website and their destinations"
+  ]
 }

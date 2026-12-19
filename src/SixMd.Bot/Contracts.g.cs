@@ -1,5 +1,5 @@
 #nullable enable
-// Generated from handoff openapi.yaml by tools/generate_contracts.py.
+// Generated from contracts/openapi.yaml by tools/generate_contracts.py.
 using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace SixMd.Bot;
@@ -7,8 +7,8 @@ public sealed record DiscordSettings {
     [JsonRequired] [JsonPropertyName("guildId")] public string GuildId { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("websiteUrl")] public string WebsiteUrl { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("defaultRoleIds")] public string[] DefaultRoleIds { get; init; } = null!;
-    [JsonRequired] [JsonPropertyName("joinRetryFirstSeconds")] public int JoinRetryFirstSeconds { get; init; }
-    [JsonRequired] [JsonPropertyName("joinRetrySecondSeconds")] public int JoinRetrySecondSeconds { get; init; }
+    [JsonRequired] [JsonPropertyName("joinRetryFirstSeconds")] public int JoinRetryFirstSeconds { get; init; } = 10;
+    [JsonRequired] [JsonPropertyName("joinRetrySecondSeconds")] public int JoinRetrySecondSeconds { get; init; } = 30;
     [JsonRequired] [JsonPropertyName("welcomeEnabled")] public bool WelcomeEnabled { get; init; }
     [JsonRequired] [JsonPropertyName("welcomeReturning")] public bool WelcomeReturning { get; init; }
     [JsonRequired] [JsonPropertyName("welcomeChannelId")] public string WelcomeChannelId { get; init; } = null!;
@@ -16,15 +16,19 @@ public sealed record DiscordSettings {
     [JsonRequired] [JsonPropertyName("recruitLobbyId")] public string RecruitLobbyId { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("rulesChannelId")] public string RulesChannelId { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("guidebookUrl")] public string GuidebookUrl { get; init; } = null!;
+    [JsonPropertyName("welcomeThumbnailUrl")] public string WelcomeThumbnailUrl { get; init; } = "";
+    [JsonPropertyName("welcomeBannerUrl")] public string WelcomeBannerUrl { get; init; } = "";
     [JsonRequired] [JsonPropertyName("welcomeTemplate")] public string WelcomeTemplate { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("announcementsEnabled")] public bool AnnouncementsEnabled { get; init; }
+    [JsonRequired] [JsonPropertyName("trainingNotificationChannelId")] public string TrainingNotificationChannelId { get; init; } = null!;
+    [JsonRequired] [JsonPropertyName("promotionNotificationChannelId")] public string PromotionNotificationChannelId { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("announcementChannelId")] public string AnnouncementChannelId { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("allowEveryoneMention")] public bool AllowEveryoneMention { get; init; }
     [JsonRequired] [JsonPropertyName("mentionRoleIds")] public string[] MentionRoleIds { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("announcementTemplate")] public string AnnouncementTemplate { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("signupEnabled")] public bool SignupEnabled { get; init; }
     [JsonRequired] [JsonPropertyName("availabilityEnabled")] public bool AvailabilityEnabled { get; init; }
-    [JsonRequired] [JsonPropertyName("updateBatchSeconds")] public int UpdateBatchSeconds { get; init; }
+    [JsonRequired] [JsonPropertyName("updateBatchSeconds")] public int UpdateBatchSeconds { get; init; } = 5;
     [JsonRequired] [JsonPropertyName("availableColor")] public string AvailableColor { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("partialColor")] public string PartialColor { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("fullColor")] public string FullColor { get; init; } = null!;
@@ -33,19 +37,19 @@ public sealed record DiscordSettings {
     [JsonRequired] [JsonPropertyName("membershipRoleIds")] public string[] MembershipRoleIds { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("exemptRoleIds")] public string[] ExemptRoleIds { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("exemptUserIds")] public string[] ExemptUserIds { get; init; } = null!;
-    [JsonRequired] [JsonPropertyName("timeoutHours")] public int TimeoutHours { get; init; }
+    [JsonRequired] [JsonPropertyName("timeoutHours")] public int TimeoutHours { get; init; } = 24;
     [JsonRequired] [JsonPropertyName("staffLogChannelId")] public string StaffLogChannelId { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("nicknameSync")] public bool NicknameSync { get; init; }
     [JsonRequired] [JsonPropertyName("rankRoleSync")] public bool RankRoleSync { get; init; }
     [JsonRequired] [JsonPropertyName("nicknameFormat")] public string NicknameFormat { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("syncExemptUserIds")] public string[] SyncExemptUserIds { get; init; } = null!;
-    [JsonRequired] [JsonPropertyName("pollSeconds")] public int PollSeconds { get; init; }
-    [JsonRequired] [JsonPropertyName("freshnessSeconds")] public int FreshnessSeconds { get; init; }
-    [JsonRequired] [JsonPropertyName("heartbeatSeconds")] public int HeartbeatSeconds { get; init; }
-    [JsonRequired] [JsonPropertyName("reconcileSeconds")] public int ReconcileSeconds { get; init; }
-    [JsonRequired] [JsonPropertyName("requestTimeoutSeconds")] public int RequestTimeoutSeconds { get; init; }
+    [JsonRequired] [JsonPropertyName("pollSeconds")] public int PollSeconds { get; init; } = 60;
+    [JsonRequired] [JsonPropertyName("freshnessSeconds")] public int FreshnessSeconds { get; init; } = 900;
+    [JsonRequired] [JsonPropertyName("heartbeatSeconds")] public int HeartbeatSeconds { get; init; } = 60;
+    [JsonRequired] [JsonPropertyName("reconcileSeconds")] public int ReconcileSeconds { get; init; } = 3600;
+    [JsonRequired] [JsonPropertyName("requestTimeoutSeconds")] public int RequestTimeoutSeconds { get; init; } = 30;
     [JsonRequired] [JsonPropertyName("retryDelays")] public string RetryDelays { get; init; } = null!;
-    [JsonRequired] [JsonPropertyName("retryJitterSeconds")] public int RetryJitterSeconds { get; init; }
+    [JsonRequired] [JsonPropertyName("retryJitterSeconds")] public int RetryJitterSeconds { get; init; } = 2;
     [JsonRequired] [JsonPropertyName("menus")] public JsonElement[] Menus { get; init; } = null!;
 }
 public sealed record DiscordConfig {
@@ -81,7 +85,7 @@ public sealed record DiscordMember {
     [JsonRequired] [JsonPropertyName("id")] public int Id { get; init; }
     [JsonRequired] [JsonPropertyName("userId")] public int UserId { get; init; }
     [JsonRequired] [JsonPropertyName("discordId")] public string DiscordId { get; init; } = null!;
-    [JsonRequired] [JsonPropertyName("username")] public string Username { get; init; } = null!;
+    [JsonRequired] [JsonPropertyName("username")] public string? Username { get; init; }
     [JsonRequired] [JsonPropertyName("nameRevision")] public int NameRevision { get; init; }
     [JsonRequired] [JsonPropertyName("userRank")] public JsonElement? UserRank { get; init; }
 }
@@ -101,6 +105,9 @@ public sealed record DiscordCase {
     [JsonRequired] [JsonPropertyName("cleanup")] public JsonElement? Cleanup { get; init; }
     [JsonRequired] [JsonPropertyName("createdAt")] public string CreatedAt { get; init; } = null!;
     [JsonRequired] [JsonPropertyName("updatedAt")] public string UpdatedAt { get; init; } = null!;
+    [JsonRequired] [JsonPropertyName("releaseRequestedAt")] public string? ReleaseRequestedAt { get; init; }
+    [JsonRequired] [JsonPropertyName("executionVersion")] public int ExecutionVersion { get; init; } = 1;
+    [JsonRequired] [JsonPropertyName("executionPending")] public bool ExecutionPending { get; init; }
 }
 public sealed record DiscordBulkRoleAction {
     [JsonRequired] [JsonPropertyName("id")] public int Id { get; init; }

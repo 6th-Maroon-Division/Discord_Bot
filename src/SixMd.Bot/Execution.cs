@@ -48,7 +48,7 @@ public sealed class OutageAlerts(IDiscord discord, StateStore store, string reci
         string? content = healthy && !incident.RecoveryDelivered ? $"6MD website recovered. Incident began {incident.StartedAt:O}. Current configuration and state are being verified." : !healthy && !incident.InitialDelivered ? $"6MD website/configuration unavailable since {incident.StartedAt:O}. Last successful policy verification: {lastVerified}. Website interactions are unavailable; automated mutations pause when verified policy expires." : !healthy && stale && !incident.StaleDelivered ? $"6MD verified policy expired. Automated moderation, role and nickname changes are paused. Incident began {incident.StartedAt:O}." : null;
         if (content == null || !discord.Connected) return;
         try {
-            await discord.DirectMessage(recipient, content, ct);
+            await discord.DirectMessage(recipient, content, MessageCard.From(state.Configuration?.Snapshot.Settings), ct);
             await store.Change(s => s.Outage = healthy ? incident with { RecoveryDelivered = true } : !incident.InitialDelivered ? incident with { InitialDelivered = true, Attempts = 0 } : incident with { StaleDelivered = true, Attempts = 0 }, ct);
         } catch (ActionFailure failure) {
             var attempt = incident.Attempts + 1;
