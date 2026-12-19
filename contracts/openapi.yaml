@@ -23118,6 +23118,7 @@ paths:
                           - queued
                           - succeeded
                           - failed
+                          - cancelled
                       nextPage:
                         type:
                           - integer
@@ -31645,6 +31646,7 @@ components:
             - queued
             - succeeded
             - failed
+            - cancelled
         nextPage:
           type: integer
           minimum: 0
