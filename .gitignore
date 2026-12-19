@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+.env
+.env.*
+!.env.example
+.codex/
+.agents/
+.aws/
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+state/
+*.user

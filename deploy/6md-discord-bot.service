@@ -1,0 +1,30 @@
+[Unit]
+Description=6MD Discord bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=sixmd-discord
+Group=sixmd-discord
+WorkingDirectory=/var/lib/6md-discord
+StateDirectory=6md-discord
+StateDirectoryMode=0700
+EnvironmentFile=/etc/6md-discord/bootstrap.env
+ExecStart=/usr/bin/dotnet /opt/6md-discord/SixMd.Bot.dll
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/6md-discord
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

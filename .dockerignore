@@ -1,0 +1,10 @@
+**/bin
+**/obj
+.git
+.agents
+.codex
+.aws
+.env
+state
+discord-bot-handoff-2026-10-04
+docs

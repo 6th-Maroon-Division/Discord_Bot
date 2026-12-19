@@ -1,0 +1,1256 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma/"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AuthProvider {
+  discord
+  steam
+}
+
+enum FrequencyType {
+  SR
+  LR
+}
+
+model User {
+  id                           Int                           @id @default(autoincrement())
+  username                     String?
+  nameRevision                 Int                           @default(0)
+  email                        String?
+  avatarUrl                    String?
+  createdAt                    DateTime                      @default(now())
+  accounts                     AuthAccount[]
+  orbats                       Orbat[]                       @relation("OrbatCreator")
+  signups                      Signup[]
+  orbatTemplates               OrbatTemplate[]
+  userTrainings                UserTraining[]
+  trainingsGiven               UserTraining[]                @relation("UserTrainingTrainer")
+  trainingStatusChanges        UserTrainingStatusHistory[]   @relation("UserTrainingStatusChangedBy")
+  trainingRequests             TrainingRequest[]
+  handledRequests              TrainingRequest[]             @relation("TrainingRequestHandledBy")
+  assignedTrainingRequests     TrainingRequest[]             @relation("TrainingRequestAssignedTrainer")
+  trainingSessionsAsTrainer    TrainingSession[]             @relation("TrainingSessionTrainer")
+  trainingSessionsCreated      TrainingSession[]             @relation("TrainingSessionCreator")
+  trainingSessionAttendances   TrainingSessionAttendee[]
+  trainingRequestMessages      TrainingRequestMessage[]
+  trainingRequestReadStates    TrainingRequestReadState[]
+  trainingRequestSubscriptions TrainingRequestSubscription[]
+  attendances                  Attendance[]
+  attendanceLogs               AttendanceLog[]
+  attendanceSessions           AttendanceSession[]
+  attendanceEvents             AttendanceEvent[]
+  legacyAttendanceData         LegacyAttendanceData[]
+  legacyUserData               LegacyUserData[]
+  createdMessages              Message[]                     @relation("MessageCreator")
+  messageRecipients            MessageRecipient[]
+  // Rank system
+  userRank                     UserRank?
+  rankHistory                  RankHistory[]
+  promotionProposals           PromotionProposal[]
+  // Permissions system
+  userPermissions              UserPermission[]
+  permissionChangesActor       PermissionAuditLog[]          @relation("PermissionActor")
+  permissionChangesTarget      PermissionAuditLog[]          @relation("PermissionTarget")
+  // Squad role audit logs
+  squadRoleAuditLogs           SquadRoleAuditLog[]
+  leaveOfAbsences              LeaveOfAbsence[]
+  botTokens                    BotToken[]
+  orbatAttendanceNotes         OrbatAttendanceNote[]
+  notificationPreference       UserNotificationPreference?
+}
+
+enum MessageType {
+  orbat
+  training
+  rankup
+  general
+  alert
+}
+
+enum AudienceType {
+  user // Direct to user
+  rank // To all users with specific rank
+  all // Broadcast to all users
+  admin // Admin-only alerts
+}
+
+enum DeliveryChannel {
+  web
+  discord // Future: Discord DM or channel delivery
+}
+
+model Message {
+  id          Int                @id @default(autoincrement())
+  title       String
+  body        String             @db.Text
+  type        MessageType        @default(general)
+  actionUrl   String?
+  createdBy   User?              @relation("MessageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdById Int?
+  createdAt   DateTime           @default(now())
+  recipients  MessageRecipient[]
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+model MessageRecipient {
+  id            Int             @id @default(autoincrement())
+  message       Message         @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId     Int
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        Int
+  audienceType  AudienceType
+  audienceValue String? // e.g., rankId for rank-based, null for all/user/admin
+  isRead        Boolean         @default(false)
+  readAt        DateTime?
+  deliveredAt   DateTime        @default(now())
+  channel       DeliveryChannel @default(web)
+  metadata      Json? // Flexible storage for future delivery-specific data
+
+  @@unique([messageId, userId])
+  @@index([userId, isRead])
+  @@index([messageId])
+  @@index([audienceType])
+}
+
+model AuthAccount {
+  id             Int          @id @default(autoincrement())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         Int
+  provider       AuthProvider // Using enum here for clarity
+  providerUserId String
+
+  @@unique([provider, providerUserId])
+}
+
+model Permission {
+  id              Int                      @id @default(autoincrement())
+  key             String                   @unique // e.g., "user:edit", "training:mark", "orbat:delete"
+  description     String?
+  defaultValue    Int                      @default(0) // Default value for new users (0-255)
+  maxValue        Int                      @default(255)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  userPermissions UserPermission[]
+  auditLogs       PermissionAuditLog[]
+  templateItems   PermissionTemplateItem[]
+
+  @@index([key])
+}
+
+model UserPermission {
+  id           Int        @id @default(autoincrement())
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  permissionId Int
+  value        Int // 0-255, where higher value = more permissions
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([userId, permissionId])
+  @@index([userId])
+  @@index([permissionId])
+}
+
+enum PermissionAction {
+  GRANT // New permission granted (0 -> X)
+  REVOKE // Permission removed (X -> 0)
+  MODIFY // Permission value changed (X -> Y)
+}
+
+model PermissionAuditLog {
+  id           Int              @id @default(autoincrement())
+  actor        User?            @relation("PermissionActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorId      Int? // Human actor; null for bot or deleted actor (API audit retains token identity)
+  targetUser   User             @relation("PermissionTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  targetUserId Int // Whose permissions changed
+  permission   Permission       @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  permissionId Int // Which permission was modified
+  action       PermissionAction // Type of change
+  oldValue     Int? // Previous value (null if newly granted)
+  newValue     Int? // New value (null if revoked)
+  reason       String? // Optional reason for the change
+  metadata     Json? // Additional context (IP address, user agent, etc.)
+  createdAt    DateTime         @default(now())
+
+  @@index([actorId])
+  @@index([targetUserId])
+  @@index([permissionId])
+  @@index([createdAt])
+  @@index([action])
+}
+
+model PermissionTemplate {
+  id          Int                      @id @default(autoincrement())
+  name        String                   @unique
+  description String?
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  items       PermissionTemplateItem[]
+
+  @@index([createdAt])
+}
+
+model PermissionTemplateItem {
+  id           Int                @id @default(autoincrement())
+  template     PermissionTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  templateId   Int
+  permission   Permission         @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  permissionId Int
+  value        Int
+
+  @@unique([templateId, permissionId])
+  @@index([templateId])
+  @@index([permissionId])
+}
+
+model Orbat {
+  id                    Int                         @id @default(autoincrement())
+  name                  String
+  description           String?
+  eventDate             DateTime?
+  startTime             String?
+  endTime               String?
+  startsAtUtc           DateTime?
+  endsAtUtc             DateTime?
+  timezone              String?
+  createdBy             User?                       @relation("OrbatCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById           Int?
+  createdAt             DateTime                    @default(now())
+  isMainOp              Boolean                     @default(false)
+  isSideOp              Boolean                     @default(false)
+  squads                Squad[] // Renamed from slots
+  frequencies           OrbatRadioFrequency[]
+  attendances           Attendance[]
+  slots                 Slot[] // New: per-orbat role instances
+  tempFrequencies       Json?                       @default("[]") // Store temporary frequencies as JSON array
+  // BLUFOR faction
+  bluforCountry         String?
+  bluforRelationship    String?
+  // OPFOR faction
+  opforCountry          String?
+  opforRelationship     String?
+  // Independent faction
+  indepCountry          String?
+  indepRelationship     String?
+  // Extra Intel
+  iedThreat             String? // IED/Trap/Mine Threat
+  civilianRelationship  String? // Civilian Relationship
+  rulesOfEngagement     String? // Rules of Engagement
+  airspace              String? // Airspace
+  inGameTimezone        String? // In Game Timezone
+  operationDay          String? // Operation Day
+  attendanceNotes       OrbatAttendanceNote[]
+  trainingStatusChanges UserTrainingStatusHistory[]
+}
+
+enum OrbatAttendanceNoteStatus {
+  absent
+  unsure
+  late_unsure
+}
+
+model OrbatAttendanceNote {
+  id                Int                       @id @default(autoincrement())
+  orbat             Orbat                     @relation(fields: [orbatId], references: [id], onDelete: Cascade)
+  orbatId           Int
+  user              User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            Int
+  status            OrbatAttendanceNoteStatus
+  reason            String?
+  lateMinutes       Int?
+  leaveEarlyMinutes Int?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  @@unique([orbatId, userId])
+  @@index([orbatId])
+  @@index([userId])
+}
+
+// Global role definition
+model SquadRole {
+  id                  Int      @id @default(autoincrement())
+  name                String   @unique
+  category            String? // e.g., "Heavy Weapons", "Support", "Leadership"
+  description         String?
+  tags                String? // Comma-separated filter tags
+  requiredTrainingIds Int[]    @default([])
+  requiredRankIds     Int[]    @default([])
+  isRetired           Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Relations
+  slots     Slot[] // All per-orbat instances of this role
+  auditLogs SquadRoleAuditLog[]
+
+  @@index([category])
+}
+
+// Audit log for SquadRole changes
+model SquadRoleAuditLog {
+  id            Int       @id @default(autoincrement())
+  squadRole     SquadRole @relation(fields: [squadRoleId], references: [id], onDelete: Cascade)
+  squadRoleId   Int
+  action        String // "created", "updated", "deleted"
+  changedBy     User?     @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  changedById   Int?
+  previousValue Json? // Previous state for updates
+  newValue      Json? // New state
+  reason        String? // Optional reason
+  createdAt     DateTime  @default(now())
+
+  @@index([squadRoleId])
+  @@index([changedById])
+  @@index([createdAt])
+}
+
+// Per-orbat squad container
+model Squad {
+  id         Int    @id @default(autoincrement())
+  orbat      Orbat  @relation(fields: [orbatId], references: [id], onDelete: Cascade)
+  orbatId    Int
+  name       String // "Squad A", "Squad B", etc
+  orderIndex Int // Order within orbat
+  slots      Slot[] // Positions in this squad
+
+  @@index([orbatId])
+}
+
+// Per-orbat role instance (position in a squad)
+model Slot {
+  id          Int        @id @default(autoincrement())
+  squad       Squad      @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  squadId     Int
+  orbat       Orbat      @relation(fields: [orbatId], references: [id], onDelete: Cascade)
+  orbatId     Int
+  squadRole   SquadRole? @relation(fields: [squadRoleId], references: [id], onDelete: SetNull)
+  squadRoleId Int? // Link to global role (SetNull if role deleted)
+  orderIndex  Int // Order within squad
+  maxSignups  Int?       @default(1) // null = unlimited, positive int = max capacity
+  signups     Signup[]
+
+  @@unique([squadId, orderIndex])
+  @@index([squadRoleId])
+  @@index([orbatId])
+}
+
+model Signup {
+  id         Int         @id @default(autoincrement())
+  slot       Slot        @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  slotId     Int
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     Int
+  createdAt  DateTime    @default(now())
+  attendance Attendance?
+
+  @@unique([slotId, userId])
+  @@index([userId])
+}
+
+model UserNotificationPreference {
+  id                     Int      @id @default(autoincrement())
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                 Int      @unique
+  orbatAnnouncements     Boolean  @default(false)
+  trainingScheduled      Boolean  @default(false)
+  trainingUpdated        Boolean  @default(false)
+  trainingCancelled      Boolean  @default(false)
+  trainingReminders      Boolean  @default(false)
+  promotionAnnouncements Boolean  @default(false)
+  dmEnabled              Boolean  @default(true)
+  channelMentionsEnabled Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model RadioFrequency {
+  id           Int                   @id @default(autoincrement())
+  frequency    String                @unique // e.g., "70.0"
+  type         FrequencyType // SR or LR
+  isAdditional Boolean               @default(false) // True for ASR (Additional Short Range), etc
+  channel      String? // e.g., "SR Channel 1", "LR Channel 1"
+  callsign     String? // Optional callsign
+  createdAt    DateTime              @default(now())
+  orbats       OrbatRadioFrequency[]
+}
+
+model OrbatRadioFrequency {
+  id               Int            @id @default(autoincrement())
+  orbat            Orbat          @relation(fields: [orbatId], references: [id], onDelete: Cascade)
+  orbatId          Int
+  radioFrequency   RadioFrequency @relation(fields: [radioFrequencyId], references: [id], onDelete: Cascade)
+  radioFrequencyId Int
+
+  @@unique([orbatId, radioFrequencyId])
+  @@index([orbatId])
+}
+
+enum AttendanceStatus {
+  present // Full attendance
+  absent // Manually marked absent
+  late // Arrived after first hour
+  gone_early // Left before last hour
+  partial // Both late and gone_early with >=60 mins total missed
+  no_show // Never checked in
+}
+
+model Attendance {
+  id       Int              @id @default(autoincrement())
+  signup   Signup?          @relation(fields: [signupId], references: [id], onDelete: Cascade)
+  signupId Int?             @unique
+  orbat    Orbat            @relation(fields: [orbatId], references: [id], onDelete: Cascade)
+  orbatId  Int
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   Int
+  status   AttendanceStatus @default(absent)
+
+  // Time tracking - individual sessions for multiple check-in/check-outs
+  sessions            AttendanceSession[]
+  minutesLate         Int                 @default(0) // Minutes late in first hour (from first session)
+  minutesGoneEarly    Int                 @default(0) // Minutes early in last hour (from last session)
+  totalMinutesMissed  Int                 @default(0) // minutesLate + minutesGoneEarly
+  totalMinutesPresent Int                 @default(0) // Sum of all session durations
+  notedAbsent         Boolean             @default(false)
+  notedLateEarly      Boolean             @default(false)
+  notedUnsure         Boolean             @default(false)
+
+  notes     String? // Optional admin notes
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  logs      AttendanceLog[]
+
+  @@index([orbatId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model AttendanceSession {
+  id              Int         @id @default(autoincrement())
+  attendance      Attendance? @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  attendanceId    Int?
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          Int
+  checkedInAt     DateTime
+  checkedOutAt    DateTime?
+  durationMinutes Int? // Calculated when checked out: (checkedOutAt - checkedInAt) in minutes
+  sessionDate     DateTime // Date of the session (for querying by date)
+  timestamp       DateTime    @default(now())
+
+  @@index([userId])
+  @@index([sessionDate])
+  @@index([attendanceId])
+  @@index([timestamp])
+}
+
+model AttendanceLog {
+  id            Int        @id @default(autoincrement())
+  attendance    Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  attendanceId  Int
+  action        String // "created", "status_changed", "notes_updated", "time_updated", "deleted"
+  source        String     @default("manual") // "manual" or "automated_system"
+  changedBy     User?      @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  changedById   Int?
+  previousValue Json? // Previous state (for updates)
+  newValue      Json? // New state (for updates)
+  timestamp     DateTime   @default(now())
+
+  @@index([attendanceId])
+  @@index([changedById])
+  @@index([timestamp])
+  @@index([source])
+}
+
+// Raw attendance events from bot - ORBAT-agnostic
+model AttendanceEvent {
+  id        Int      @id @default(autoincrement())
+  user      User?    @relation(fields: [userId], references: [id])
+  userId    Int?
+  steamId   String? // Original Steam ID for events before user was created
+  discordId String? // Original Discord ID for events before user was created
+  isJoin    Boolean // true = check-in/join, false = check-out/leave
+  eventTime DateTime
+  processed Boolean  @default(false) // true = event was matched to user, false = pending
+
+  @@index([userId])
+  @@index([userId, eventTime, id])
+  @@index([steamId])
+  @@index([discordId])
+  @@index([eventTime])
+  @@index([processed])
+}
+
+model OrbatTemplate {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  description String?
+  category    String? // "Combat", "Training", "Transport", "Garrison", etc
+  tagsJson    String? // Comma-separated tags for filtering
+
+  // Full ORBAT structure as JSON
+  slotsJson    Json // [{name, orderIndex, slots: [{name, orderIndex, maxSignups, squadRoleId}]}]
+  frequencyIds Int[] // Array of RadioFrequency IDs
+  tempFrequencies Json @default("[]")
+
+  // ORBAT-compatible defaults. Nullable keeps legacy templates distinguishable so
+  // their old category-based side-op value can be normalized on read.
+  isSideOp Boolean?
+  timezone String?
+
+  // Optional faction/intel defaults
+  bluforCountry        String?
+  bluforRelationship   String?
+  opforCountry         String?
+  opforRelationship    String?
+  indepCountry         String?
+  indepRelationship    String?
+  iedThreat            String?
+  civilianRelationship String?
+  rulesOfEngagement    String?
+  airspace             String?
+  inGameTimezone       String?
+  operationDay         String?
+  startTime            String? // Default HH:MM format
+  endTime              String? // Default HH:MM format
+
+  // Admin metadata
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  usageCount Int     @default(0)
+  isActive   Boolean @default(true)
+}
+
+enum TrainingRequestStatus {
+  pending
+  approved
+  rejected
+  completed
+  in_training
+  finished
+  failed
+  needs_qualify
+  qualified
+  cancelled
+}
+
+enum UserTrainingStatus {
+  approved
+  in_training
+  finished
+  needs_qualify
+  qualified
+  failed
+}
+
+enum TrainingSessionStatus {
+  proposed
+  scheduled
+  in_progress
+  completed
+  cancelled
+}
+
+enum TrainingSessionAttendeeStatus {
+  scheduled
+  attended
+  completed
+  absent
+  cancelled
+}
+
+enum TrainingRequestMessageSenderRole {
+  USER
+  STAFF
+  SYSTEM
+}
+
+model Training {
+  id                         Int                           @id @default(autoincrement())
+  name                       String
+  description                String?
+  category                   TrainingCategory?             @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  categoryId                 Int? // Foreign key to TrainingCategory
+  duration                   Int? // Duration in minutes
+  requiresTrainingSession    Boolean                       @default(true)
+  requiresOrbatQualification Boolean                       @default(false)
+  orbatQualificationNotes    String?                       @db.Text
+  // Rank/training prerequisites
+  requiredForNewPeople       Boolean                       @default(false)
+  isActive                   Boolean                       @default(true)
+  createdAt                  DateTime                      @default(now())
+  updatedAt                  DateTime                      @updatedAt
+  userTrainings              UserTraining[]
+  trainingRequests           TrainingRequest[]
+  trainingSessions           TrainingSession[]
+  // Relations for prerequisites and rank transitions
+  rankRequirement            TrainingRankRequirement?
+  requiresTrainings          TrainingTrainingRequirement[] @relation("RequiresTutorial")
+  requiredByTrainings        TrainingTrainingRequirement[] @relation("RequiredBy")
+  rankTransitions            RankTransitionRequirement[]   @relation("RankTransitionRequirement")
+}
+
+model TrainingCategory {
+  id         Int        @id @default(autoincrement())
+  name       String     @unique
+  orderIndex Int        @default(0)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  trainings  Training[]
+}
+
+model UserTraining {
+  id                         Int                         @id @default(autoincrement())
+  user                       User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                     Int
+  trainer                    User?                       @relation("UserTrainingTrainer", fields: [trainerId], references: [id], onDelete: SetNull)
+  trainerId                  Int?
+  training                   Training                    @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  trainingId                 Int
+  completedAt                DateTime                    @default(now())
+  needsRetraining            Boolean                     @default(false) // Flag to indicate retraining is needed
+  status                     UserTrainingStatus          @default(qualified)
+  trainingSessionCompletedAt DateTime?
+  orbatQualifiedAt           DateTime?
+  failedAt                   DateTime?
+  statusUpdatedAt            DateTime                    @default(now())
+  isHidden                   Boolean                     @default(false) // Admin can hide this training from user view
+  notes                      String? // Admin notes about completion
+  assignedAt                 DateTime                    @default(now())
+  statusHistory              UserTrainingStatusHistory[]
+
+  @@unique([userId, trainingId])
+  @@index([userId])
+  @@index([trainingId])
+  @@index([trainerId])
+  @@index([status])
+}
+
+model UserTrainingStatusHistory {
+  id                Int                 @id @default(autoincrement())
+  userTraining      UserTraining        @relation(fields: [userTrainingId], references: [id], onDelete: Cascade)
+  userTrainingId    Int
+  fromStatus        UserTrainingStatus?
+  toStatus          UserTrainingStatus
+  changedBy         User?               @relation("UserTrainingStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+  changedById       Int?
+  trainingSession   TrainingSession?    @relation(fields: [trainingSessionId], references: [id], onDelete: SetNull)
+  trainingSessionId Int?
+  orbat             Orbat?              @relation(fields: [orbatId], references: [id], onDelete: SetNull)
+  orbatId           Int?
+  notes             String?             @db.Text
+  createdAt         DateTime            @default(now())
+
+  @@index([userTrainingId, createdAt])
+  @@index([changedById])
+  @@index([trainingSessionId])
+  @@index([orbatId])
+  @@index([toStatus])
+}
+
+model TrainingRequest {
+  id                Int                           @id @default(autoincrement())
+  user              User                          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  userId            Int
+  training          Training                      @relation(fields: [trainingId], references: [id], onDelete: Restrict)
+  trainingId        Int
+  status            TrainingRequestStatus         @default(pending)
+  requestMessage    String? // User's message/reason for requesting
+  adminResponse     String? // Admin's response or notes
+  handledByAdmin    User?                         @relation("TrainingRequestHandledBy", fields: [handledByAdminId], references: [id])
+  handledByAdminId  Int?
+  assignedTrainer   User?                         @relation("TrainingRequestAssignedTrainer", fields: [assignedTrainerId], references: [id], onDelete: SetNull)
+  assignedTrainerId Int?
+  requestedAt       DateTime                      @default(now())
+  updatedAt         DateTime                      @updatedAt
+  messages          TrainingRequestMessage[]
+  readStates        TrainingRequestReadState[]
+  subscriptions     TrainingRequestSubscription[]
+  sessionAttendee   TrainingSessionAttendee?
+
+  @@index([userId])
+  @@index([trainingId])
+  @@index([status])
+  @@index([handledByAdminId])
+  @@index([assignedTrainerId])
+}
+
+model TrainingSession {
+  id                  Int                         @id @default(autoincrement())
+  training            Training                    @relation(fields: [trainingId], references: [id], onDelete: Restrict)
+  trainingId          Int
+  trainer             User?                       @relation("TrainingSessionTrainer", fields: [trainerId], references: [id], onDelete: SetNull)
+  trainerId           Int?
+  createdBy           User?                       @relation("TrainingSessionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdById         Int?
+  startsAt            DateTime?
+  durationMinutes     Int?
+  status              TrainingSessionStatus       @default(proposed)
+  specialInstructions String?                     @db.Text
+  cancelledAt         DateTime?
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  attendees           TrainingSessionAttendee[]
+  statusHistory       UserTrainingStatusHistory[]
+
+  @@index([trainingId])
+  @@index([trainerId])
+  @@index([createdById])
+  @@index([startsAt])
+  @@index([status, startsAt, id])
+  @@index([status])
+}
+
+model TrainingSessionAttendee {
+  id                Int                           @id @default(autoincrement())
+  session           TrainingSession               @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId         Int
+  user              User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            Int
+  trainingRequest   TrainingRequest?              @relation(fields: [trainingRequestId], references: [id], onDelete: SetNull)
+  trainingRequestId Int?                          @unique
+  status            TrainingSessionAttendeeStatus @default(scheduled)
+  attendedAt        DateTime?
+  completedAt       DateTime?
+  reminder24hSentAt DateTime?
+  notes             String?                       @db.Text
+  createdAt         DateTime                      @default(now())
+  updatedAt         DateTime                      @updatedAt
+
+  @@index([reminder24hSentAt, status, sessionId, id])
+  @@index([sessionId, id])
+  @@unique([sessionId, userId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([status])
+}
+
+model TrainingRequestMessage {
+  id         Int                              @id @default(autoincrement())
+  request    TrainingRequest                  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId  Int
+  sender     User?                            @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  senderId   Int?
+  senderRole TrainingRequestMessageSenderRole
+  body       String                           @db.Text
+  createdAt  DateTime                         @default(now())
+  editedAt   DateTime?
+  readStates TrainingRequestReadState[]       @relation("TrainingRequestLastReadMessage")
+
+  @@index([requestId, createdAt])
+  @@index([senderId])
+}
+
+model TrainingRequestReadState {
+  id                Int                     @id @default(autoincrement())
+  request           TrainingRequest         @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId         Int
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            Int
+  lastReadMessage   TrainingRequestMessage? @relation("TrainingRequestLastReadMessage", fields: [lastReadMessageId], references: [id], onDelete: SetNull)
+  lastReadMessageId Int?
+  lastReadAt        DateTime?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  @@unique([requestId, userId])
+  @@index([userId])
+  @@index([lastReadMessageId])
+}
+
+model TrainingRequestSubscription {
+  id             Int             @id @default(autoincrement())
+  request        TrainingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId      Int
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         Int
+  websiteEnabled Boolean         @default(false)
+  discordEnabled Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([requestId, userId])
+  @@index([userId])
+}
+
+model LeaveOfAbsence {
+  id          Int       @id @default(autoincrement())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      Int
+  startDate   DateTime
+  returnDate  DateTime?
+  cancelledAt DateTime?
+  reason      String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([startDate])
+  @@index([returnDate])
+  @@index([cancelledAt])
+}
+
+// Legacy data tables for import process - stays as legacy only
+model LegacyAttendanceData {
+  id              Int       @id @default(autoincrement())
+  legacyName      String // Discord username + rank from old system (e.g., "Maj Stas")
+  legacyUserId    String? // User ID from legacy CSV (e.g., "12345") - used to match records across imports
+  legacyStatus    String // Original status code: P, A, NA, LOA, NO, EO
+  legacyNotes     String? // Notes from original data
+  legacyEventDate DateTime? // Event date from legacy system (e.g., "9-Jan-2025")
+
+  // Mapping to actual system (user only, no signup/orbat)
+  mappedUser   User? @relation(fields: [mappedUserId], references: [id], onDelete: SetNull)
+  mappedUserId Int? // Link to actual user in system after mapping
+
+  // Status tracking
+  isMapped Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isMapped])
+  @@index([legacyUserId])
+  @@index([mappedUserId])
+  @@index([legacyEventDate])
+}
+
+// =====================
+// Rank System - Phase 1
+// =====================
+
+model Rank {
+  id           Int    @id @default(autoincrement())
+  name         String @unique
+  abbreviation String @unique
+  orderIndex   Int
+
+  attendanceRequiredSinceLastRank Int?
+  autoRankupEnabled               Boolean @default(false)
+
+  // Relations
+  userRanks                    UserRank[]
+  trainingRequirementsMin      TrainingRankRequirement[]
+  transitionRequirementsTarget RankTransitionRequirement[]
+  discordRoles                 RankDiscordRole[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RankDiscordRole {
+  id            Int      @id @default(autoincrement())
+  rank          Rank     @relation(fields: [rankId], references: [id], onDelete: Cascade)
+  rankId        Int
+  guildId       String
+  discordRoleId String
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([rankId, guildId])
+  @@index([guildId, isActive])
+}
+
+model UserRank {
+  id     Int  @id @default(autoincrement())
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int  @unique
+
+  currentRank   Rank? @relation(fields: [currentRankId], references: [id], onDelete: SetNull)
+  currentRankId Int?
+
+  lastRankedUpAt          DateTime @default(now())
+  attendanceSinceLastRank Int      @default(0)
+
+  retired       Boolean @default(false)
+  interviewDone Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([currentRankId])
+}
+
+model RankHistory {
+  id     Int  @id @default(autoincrement())
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int
+
+  previousRankName String?
+  newRankName      String
+
+  attendanceTotalAtChange      Int
+  attendanceDeltaSinceLastRank Int
+
+  triggeredBy          String  @db.VarChar(20)
+  triggeredByUserId    Int?
+  triggeredByDiscordId String?
+
+  outcome       String? @db.VarChar(20)
+  declineReason String?
+  note          String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([triggeredBy])
+}
+
+model RankTransitionRequirement {
+  id           Int  @id @default(autoincrement())
+  targetRank   Rank @relation(fields: [targetRankId], references: [id], onDelete: Cascade)
+  targetRankId Int
+
+  requiredTrainings Training[] @relation("RankTransitionRequirement")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([targetRankId])
+  @@index([targetRankId])
+}
+
+model TrainingRankRequirement {
+  id            Int      @id @default(autoincrement())
+  training      Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  trainingId    Int
+  minimumRank   Rank?    @relation(fields: [minimumRankId], references: [id], onDelete: SetNull)
+  minimumRankId Int?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([trainingId])
+  @@index([trainingId])
+  @@index([minimumRankId])
+}
+
+model TrainingTrainingRequirement {
+  id                 Int      @id @default(autoincrement())
+  training           Training @relation("RequiresTutorial", fields: [trainingId], references: [id], onDelete: Cascade)
+  trainingId         Int
+  requiredTraining   Training @relation("RequiredBy", fields: [requiredTrainingId], references: [id], onDelete: Cascade)
+  requiredTrainingId Int
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([trainingId, requiredTrainingId])
+  @@index([trainingId])
+  @@index([requiredTrainingId])
+}
+
+model PromotionProposal {
+  id                           Int      @id @default(autoincrement())
+  user                         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                       Int
+  currentRankId                Int
+  nextRankId                   Int
+  attendanceTotalAtProposal    Int
+  attendanceDeltaSinceLastRank Int
+  status                       String   @db.VarChar(20)
+  createdAt                    DateTime @default(now())
+  updatedAt                    DateTime @updatedAt
+
+  @@unique([userId, nextRankId])
+  @@index([userId])
+  @@index([status])
+}
+
+model LegacyUserData {
+  id                Int      @id @default(autoincrement())
+  legacyId          String // ID from CSV
+  discordUsername   String // NAME from CSV
+  rankName          String // Rank from CSV
+  dateJoined        String? // Date Joined from CSV (string as dates vary in format)
+  tigSinceLastPromo Int // TIG Since Last Promo from CSV - becomes attendanceSinceLastRank
+  totalTig          Int // TOTAL TIG from CSV (appears unused but stored)
+  oldData           Int // Old Data from CSV - historical attendance to preserve
+  mappedUser        User?    @relation(fields: [mappedUserId], references: [id], onDelete: SetNull)
+  mappedUserId      Int?
+  isMapped          Boolean  @default(false)
+  isApplied         Boolean  @default(false) // Whether this legacy data has been applied to UserRank
+  importedAt        DateTime @default(now())
+  notes             String? // For tracking import issues or manual adjustments
+
+  @@index([discordUsername])
+  @@index([isMapped])
+  @@index([isApplied])
+  @@index([mappedUserId])
+  @@index([legacyId])
+}
+
+model BotToken {
+  id          Int       @id @default(autoincrement())
+  name        String // Token name/identifier (e.g., "Main Bot", "Backup Bot")
+  token       String    @unique // The actual token value
+  isActive    Boolean   @default(true) // Allow enabling/disabling tokens
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime? // Track when token was last used
+  createdBy   User?     @relation(fields: [createdById], references: [id])
+  createdById Int?
+
+  @@index([token])
+  @@index([isActive])
+}
+
+model BotIdempotencyReceipt {
+  id             Int      @id @default(autoincrement())
+  idempotencyKey String   @unique
+  operation      String
+  requestHash    String
+  responseStatus Int
+  responseBody   Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+
+  @@index([expiresAt])
+}
+
+model BotEvent {
+  id          BigInt   @id @default(autoincrement())
+  type        String
+  aggregate   String
+  aggregateId String?
+  payload     Json
+  occurredAt  DateTime @default(now())
+
+  @@index([aggregate, id])
+  @@index([type, id])
+  @@index([type, aggregateId])
+  @@index([occurredAt])
+}
+
+// Append-only via application APIs; scalar actor IDs survive account/token deletion.
+model ApiAuditLog {
+  id             Int      @id @default(autoincrement())
+  occurredAt     DateTime @default(now()) @db.Timestamptz(3)
+  correlationId  String
+  actorType      String
+  actorUserId    Int?
+  actorTokenId   Int?
+  action         String
+  resource       String
+  resourceId     String?
+  targetUserIds  Int[]    @default([])
+  method         String
+  path           String
+  outcome        String
+  before         Json?
+  after          Json?
+
+  @@index([occurredAt, id])
+  @@index([actorUserId, occurredAt])
+  @@index([actorTokenId, occurredAt])
+  @@index([resource, resourceId])
+}
+
+// Browser-bound Steam OpenID attempts are consumed atomically on successful authentication.
+model SteamLoginAttempt {
+  stateHash String   @id
+  userId    Int?
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
+// Durable worker activation boundary: old operations are not compiled on rollout.
+model SchedulerState {
+  id          String   @id
+  activatedAt DateTime @default(now())
+}
+
+model SchedulerJob {
+  key           String    @id
+  kind          String
+  userId        Int?
+  expectedRankId Int?
+  candidateCursor Int       @default(0)
+  orbatId       Int?
+  dueAt         DateTime
+  nextAttemptAt DateTime
+  completedAt   DateTime?
+  attempts      Int       @default(0)
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([completedAt, nextAttemptAt])
+  @@index([completedAt, dueAt, key])
+}
+
+// Single-guild Discord integration. Secrets remain outside this configuration.
+model DiscordIntegration {
+  id              Int      @id @default(1)
+  revision        Int      @default(0)
+  settings        Json
+  appliedRevision Int      @default(0)
+  lastSeenAt      DateTime?
+  botVersion      String?
+  health          String   @default("not_connected")
+  metadata        Json?
+  metadataObservedAt DateTime?
+  diagnostics     Json?
+  diagnosticsReportedAt DateTime?
+  updatedAt       DateTime @updatedAt
+}
+
+model DiscordCommand {
+  id             Int       @id @default(autoincrement())
+  requestKey     String    @unique
+  kind           String
+  payload        Json
+  permission     String
+  requestedBy    Int?
+  status         String    @default("pending")
+  generation     Int       @default(1)
+  claimToken     String?
+  claimedBy      Int?
+  leaseUntil     DateTime?
+  result         Json?
+  errorCode      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, id])
+}
+
+// Immutable bot outcomes, including automatic actions outside the command queue.
+model DiscordOperation {
+  id             Int      @id @default(autoincrement())
+  eventId        String   @unique
+  guildId        String
+  configRevision Int
+  kind           String
+  status         String
+  attempts       Int
+  memberId       String?
+  channelId      String?
+  roleId         String?
+  menuId         String?
+  errorCode      String?
+  occurredAt     DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([status, id])
+  @@index([kind, id])
+}
+
+model DiscordAnnouncement {
+  id          Int      @id @default(autoincrement())
+  orbatId     Int      @unique
+  channelId   String
+  mention     String   @default("none")
+  missionText String
+  messageId   String?
+  renderedRevision String?
+  lastRenderedAt DateTime?
+  missingAt DateTime?
+  updatedAt   DateTime @updatedAt
+}
+
+model DiscordModerationCase {
+  id             Int       @id @default(autoincrement())
+  triggerId      String    @unique
+  guildId        String
+  memberId       String
+  roleIds        Json
+  configRevision Int
+  configSnapshot Json
+  action         String
+  status         String    @default("pending")
+  occurredAt     DateTime
+  timeoutUntil   DateTime?
+  releasedAt     DateTime?
+  cleanup        Json?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  evidence       DiscordEvidence[]
+}
+
+model DiscordEvidence {
+  id            Int      @id @default(autoincrement())
+  caseId        Int
+  moderationCase DiscordModerationCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  messageId     String
+  channelId     String
+  authorId      String
+  sentAt        DateTime
+  content       String?
+  attachments   Json?
+  capturedAt    DateTime @default(now())
+  expiresAt     DateTime?
+  indefinite    Boolean  @default(false)
+  deletedAt     DateTime?
+  recoverUntil  DateTime?
+  purgedAt      DateTime?
+  version       Int      @default(1)
+
+  @@unique([caseId, messageId])
+  @@index([expiresAt, deletedAt])
+  @@index([recoverUntil, purgedAt])
+}
+
+// Published message references survive edits or removal of the configured menu.
+model DiscordRoleMenuMessage {
+  id            Int      @id @default(autoincrement())
+  menuId        String
+  channelId     String
+  messageId     String
+  lastCommandId Int
+  updatedAt     DateTime @updatedAt
+
+  @@unique([menuId, channelId])
+}
+
+// Frozen, explicitly reviewed bulk role changes. No changes occur during preview.
+model DiscordBulkRoleAction {
+  id             Int      @id @default(autoincrement())
+  requestKey     String   @unique
+  guildId        String
+  configRevision Int
+  action         String
+  roleIds        Json
+  requestedBy    Int
+  status         String   @default("preview_pending")
+  version        Int      @default(1)
+  nextPage       Int      @default(0)
+  memberCount    Int      @default(0)
+  previewCommandId Int    @unique
+  executeCommandId Int?   @unique
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  pages          DiscordBulkRolePage[]
+}
+
+model DiscordBulkRolePage {
+  id             Int      @id @default(autoincrement())
+  actionId       Int
+  action         DiscordBulkRoleAction @relation(fields: [actionId], references: [id], onDelete: Cascade)
+  page           Int
+  memberIds      Json
+  outcomes       Json?
+  final          Boolean
+
+  @@unique([actionId, page])
+}
+
+model DiscordConfigurationRevision {
+  id        Int      @id @default(autoincrement())
+  revision  Int      @unique
+  settings  Json
+  createdAt DateTime @default(now())
+}

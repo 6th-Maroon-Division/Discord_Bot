@@ -1,0 +1,483 @@
+{
+  "snapshotDate": "2026-10-04",
+  "branch": "feat/discord-web-admin",
+  "baseCommit": "59a2f455d6b0a1ebf1bca4eed333a18a88a6eb3b",
+  "provenance": "Working-tree snapshot including uncommitted changes; baseCommit is not the contract snapshot. Deployment is not established.",
+  "files": [
+    {
+      "path": "ACCEPTANCE_CHECKLIST.md",
+      "source": "docs/discord/bot-handoff/ACCEPTANCE_CHECKLIST.md",
+      "sha256": "077a13c73e0d3dd77054c7cfadc9e052b1466f9efc86095a87381c92037f4475"
+    },
+    {
+      "path": "AI_STARTER_PROMPT.md",
+      "source": "docs/discord/bot-handoff/AI_STARTER_PROMPT.md",
+      "sha256": "04ef61f5a3af9d4a47bf9d0cb6b562a4a5dbe5dd702e5c7dbd9733dab80770fc"
+    },
+    {
+      "path": "README.md",
+      "source": "docs/discord/bot-handoff/README.md",
+      "sha256": "f2c9d75718ed01b2457015d3b981b3aa0cdb4977a5b610ea53f9b972d1cb2d8f"
+    },
+    {
+      "path": "bootstrap.env.example",
+      "source": "docs/discord/bot-handoff/bootstrap.env.example",
+      "sha256": "33d441af82cbfd6d6ba613b333d1c8e8c551ea3aa24e7edaef2a4e6458e452c9"
+    },
+    {
+      "path": "docs/api/batches/discord-admin.md",
+      "source": "docs/api/batches/discord-admin.md",
+      "sha256": "17890be84c873ebb639b245d1b1d5a84d7b677e8016db0532b5fdc0a1b9fd4ac"
+    },
+    {
+      "path": "docs/api/batches/discord-admin.openapi.json",
+      "source": "docs/api/batches/discord-admin.openapi.json",
+      "sha256": "e3cca6a29c39ccd12ba4f205150afa86ec14765e126e33f80a474db84c65d8bc"
+    },
+    {
+      "path": "docs/api/batches/events.md",
+      "source": "docs/api/batches/events.md",
+      "sha256": "edc39eb3091909305d562da918146b2f95755a01da77e4c253fc9aef0c6942cb"
+    },
+    {
+      "path": "docs/api/batches/events.openapi.json",
+      "source": "docs/api/batches/events.openapi.json",
+      "sha256": "db797c87751447c604b6586092a816590539d408317c49f0ce6817d99d9dce02"
+    },
+    {
+      "path": "docs/discord/README.md",
+      "source": "docs/discord/README.md",
+      "sha256": "1c45771b6ab4ba17bab789a2413c5d8e4327b7a9ae9959e16fcfbfb6a665fbd7"
+    },
+    {
+      "path": "docs/discord/feature-specification.md",
+      "source": "docs/discord/feature-specification.md",
+      "sha256": "b197b8a437c2449d749744a9bec800a476132a7ea56987e8b15a0fcb7c7c8986"
+    },
+    {
+      "path": "docs/discord/web-configuration-and-integration.md",
+      "source": "docs/discord/web-configuration-and-integration.md",
+      "sha256": "c9c6ce11930ef2731a9b6a95183801971b1168652df39b9c0a9a0c0450122037"
+    },
+    {
+      "path": "openapi.yaml",
+      "source": "openapi.yaml",
+      "sha256": "99034ddd82422385cb2498a0e1b85910c05b0f76e8ba52d224d674cf7fa03a36"
+    },
+    {
+      "path": "website-reference/app/api/discord/announcements/[id]/render/route.ts",
+      "source": "app/api/discord/announcements/[id]/render/route.ts",
+      "sha256": "b2a1721db06977278cc44c29db87301092c663ef36594a775a2a25fb2d92b45e"
+    },
+    {
+      "path": "website-reference/app/api/discord/announcements/[id]/route.ts",
+      "source": "app/api/discord/announcements/[id]/route.ts",
+      "sha256": "7c88ccc4e9aee29bc706f3400cdd1a49be0a7107154c315464b8980f8a89ed02"
+    },
+    {
+      "path": "website-reference/app/api/discord/announcements/route.ts",
+      "source": "app/api/discord/announcements/route.ts",
+      "sha256": "709ef575bfe7a355eb39ebd0a57d0487530907bbd293ad4bcb43610529c21d0d"
+    },
+    {
+      "path": "website-reference/app/api/discord/bulk-roles/[id]/confirm/route.ts",
+      "source": "app/api/discord/bulk-roles/[id]/confirm/route.ts",
+      "sha256": "cbbb8c3d1098c1d56486f3bf015815ff0c82ad7a5f8c04efd89a9e49d4410d54"
+    },
+    {
+      "path": "website-reference/app/api/discord/bulk-roles/[id]/outcomes/route.ts",
+      "source": "app/api/discord/bulk-roles/[id]/outcomes/route.ts",
+      "sha256": "a1c1c08f26812173911ce9fe25f486270a85d6ab4e42c6700cbb9019562a9e1d"
+    },
+    {
+      "path": "website-reference/app/api/discord/bulk-roles/[id]/route.ts",
+      "source": "app/api/discord/bulk-roles/[id]/route.ts",
+      "sha256": "fbf7a57d824c2e1ba77a14084d4ff3b79689c463d2e96073302ed85416c4810a"
+    },
+    {
+      "path": "website-reference/app/api/discord/bulk-roles/[id]/snapshot/route.ts",
+      "source": "app/api/discord/bulk-roles/[id]/snapshot/route.ts",
+      "sha256": "ef982e1429ae9bd96d80defffe3c9f65c79e4c53e1a7d5731f59ac82920cbfc6"
+    },
+    {
+      "path": "website-reference/app/api/discord/bulk-roles/[id]/targets/route.ts",
+      "source": "app/api/discord/bulk-roles/[id]/targets/route.ts",
+      "sha256": "2eef4df5cb32e8dd1ec9645eed6dbdda7c00e22f20235fb6b7c2bb12d5568b0e"
+    },
+    {
+      "path": "website-reference/app/api/discord/bulk-roles/route.ts",
+      "source": "app/api/discord/bulk-roles/route.ts",
+      "sha256": "667697bfeaedff4ee3e47ccbd4d04fdec0a271f9ab13adaf51adf068a8a62294"
+    },
+    {
+      "path": "website-reference/app/api/discord/cases/[id]/release/route.ts",
+      "source": "app/api/discord/cases/[id]/release/route.ts",
+      "sha256": "88ba3ca62ec3a0f97b2e7b8a94c251818ecb62394d293a9ca8a4ca73ce1b65b0"
+    },
+    {
+      "path": "website-reference/app/api/discord/cases/[id]/route.ts",
+      "source": "app/api/discord/cases/[id]/route.ts",
+      "sha256": "e8826cecfe39ed562c5f46e0f43754a0ea13d4c5620ea1ca307800fc184ee400"
+    },
+    {
+      "path": "website-reference/app/api/discord/cases/route.ts",
+      "source": "app/api/discord/cases/route.ts",
+      "sha256": "b7f550059055cde4047de5e46d5e3108496f9197ba5eab3edbc2509e20e9597a"
+    },
+    {
+      "path": "website-reference/app/api/discord/commands/[id]/complete/route.ts",
+      "source": "app/api/discord/commands/[id]/complete/route.ts",
+      "sha256": "f53f103fbb7cada3582e3dc351d873a3537325dae9155bba25e621b821d91acf"
+    },
+    {
+      "path": "website-reference/app/api/discord/commands/[id]/lease/route.ts",
+      "source": "app/api/discord/commands/[id]/lease/route.ts",
+      "sha256": "6d876de8961641469a117967f94719df4327bb135019215241d1c038df3af954"
+    },
+    {
+      "path": "website-reference/app/api/discord/commands/[id]/retry/route.ts",
+      "source": "app/api/discord/commands/[id]/retry/route.ts",
+      "sha256": "acc718e2fdd855accf50591a3cc6bd554f0331dbfdec6e8501c726dde0d946af"
+    },
+    {
+      "path": "website-reference/app/api/discord/commands/claim/route.ts",
+      "source": "app/api/discord/commands/claim/route.ts",
+      "sha256": "81888572ca77d15f6e04e04d1f23907690eb594ab57cbb9fc62ea793fff8cadc"
+    },
+    {
+      "path": "website-reference/app/api/discord/commands/route.ts",
+      "source": "app/api/discord/commands/route.ts",
+      "sha256": "222a0b37ca08d1f3ad11c683f9b4b689c07307b3962834d85e5278c75c457b6b"
+    },
+    {
+      "path": "website-reference/app/api/discord/config/history/route.ts",
+      "source": "app/api/discord/config/history/route.ts",
+      "sha256": "7a38119fac381ea8ab6ed18ac85f439c8a4b6b58d8d58a738a1adde6c12b323d"
+    },
+    {
+      "path": "website-reference/app/api/discord/config/route.ts",
+      "source": "app/api/discord/config/route.ts",
+      "sha256": "dc95d53016bd5131e2b3c66ccb164991deaa8bb81fa79a395a4b9b43290ea448"
+    },
+    {
+      "path": "website-reference/app/api/discord/evidence/[id]/route.ts",
+      "source": "app/api/discord/evidence/[id]/route.ts",
+      "sha256": "ec8b062a4306f4b80c3dd593208a2683248db6c141eea7edcb52cb5f42875d49"
+    },
+    {
+      "path": "website-reference/app/api/discord/evidence/route.ts",
+      "source": "app/api/discord/evidence/route.ts",
+      "sha256": "610da12f92b57764391555fc4beef0858ac03f2cf0cd6cf12c591c53bf94a07e"
+    },
+    {
+      "path": "website-reference/app/api/discord/heartbeat/route.ts",
+      "source": "app/api/discord/heartbeat/route.ts",
+      "sha256": "74d0a93e2e87651d3986efa094c9757cff65662086c75d0fd7dd2d3636a4a85a"
+    },
+    {
+      "path": "website-reference/app/api/discord/members/[discordId]/name/route.ts",
+      "source": "app/api/discord/members/[discordId]/name/route.ts",
+      "sha256": "5ae8638e3efc526d06068844fe7eae80d804084fc37045727f23921c3d5cf05a"
+    },
+    {
+      "path": "website-reference/app/api/discord/members/[discordId]/orbats/[id]/availability/route.ts",
+      "source": "app/api/discord/members/[discordId]/orbats/[id]/availability/route.ts",
+      "sha256": "f272c69cf615c01cdc45c839dd32bffdbd107328aad5892a40fc265bf2e2b560"
+    },
+    {
+      "path": "website-reference/app/api/discord/members/[discordId]/orbats/[id]/eligibility/route.ts",
+      "source": "app/api/discord/members/[discordId]/orbats/[id]/eligibility/route.ts",
+      "sha256": "35946eaad41c322872fb2975110cadb64848eea7e6b1eb218b9ba3918774dcfe"
+    },
+    {
+      "path": "website-reference/app/api/discord/members/[discordId]/orbats/[id]/signup/route.ts",
+      "source": "app/api/discord/members/[discordId]/orbats/[id]/signup/route.ts",
+      "sha256": "4f7f930e59c302bacbcb225404a4af3ba9624e2e759d3745cf175ae21dacfc09"
+    },
+    {
+      "path": "website-reference/app/api/discord/members/route.ts",
+      "source": "app/api/discord/members/route.ts",
+      "sha256": "18ac3d574029c2d6dafb69de48aad37f558abcdacafb56e85f6b3ebb39173deb"
+    },
+    {
+      "path": "website-reference/app/api/discord/menu-messages/route.ts",
+      "source": "app/api/discord/menu-messages/route.ts",
+      "sha256": "f0752c3044411f01af0476655f725261e5b5f139a89492c0da8b9d377b35757a"
+    },
+    {
+      "path": "website-reference/app/api/discord/operations/[id]/retry/route.ts",
+      "source": "app/api/discord/operations/[id]/retry/route.ts",
+      "sha256": "e12087d75a40108227d18d59e5acc833744a0fc58871fec2caaed5987ecbecf5"
+    },
+    {
+      "path": "website-reference/app/api/discord/operations/route.ts",
+      "source": "app/api/discord/operations/route.ts",
+      "sha256": "07c0f543d88a5b6a8f5a50acba4945123714e3e988db8d764ff86b3c9127f123"
+    },
+    {
+      "path": "website-reference/app/api/discord/retention/route.ts",
+      "source": "app/api/discord/retention/route.ts",
+      "sha256": "8672af00d3b55f79ae1b851f9388d9c61df81558432ca243bc5543631a870197"
+    },
+    {
+      "path": "website-reference/lib/api/discord/announcement-list.ts",
+      "source": "lib/api/discord/announcement-list.ts",
+      "sha256": "e0c658298db9d520b63b8541aaea8e5ce53eba7dd27e025805872e1fbaa37e8a"
+    },
+    {
+      "path": "website-reference/lib/api/discord/announcement-render.ts",
+      "source": "lib/api/discord/announcement-render.ts",
+      "sha256": "c030914428af99cf64319dc35183731aafac3bfa10862a66d1a6d32bbd7830f4"
+    },
+    {
+      "path": "website-reference/lib/api/discord/announcements.ts",
+      "source": "lib/api/discord/announcements.ts",
+      "sha256": "25d0c12274eac95a5f0199d0a95ccf5618091233b129819c358ec2c12c43b533"
+    },
+    {
+      "path": "website-reference/lib/api/discord/bulk-roles.ts",
+      "source": "lib/api/discord/bulk-roles.ts",
+      "sha256": "9115b3b86415074bb6f9857eb523496847e83779b20dacb3d5ab340acc676174"
+    },
+    {
+      "path": "website-reference/lib/api/discord/commands.ts",
+      "source": "lib/api/discord/commands.ts",
+      "sha256": "2cd1938453fd22011868a70265034c863207983a29ca62ae7cad0aa6f06064e0"
+    },
+    {
+      "path": "website-reference/lib/api/discord/config-history.ts",
+      "source": "lib/api/discord/config-history.ts",
+      "sha256": "d623cca61fefc28f63292dc8360455377fbad7ba32218fe8faecfff7d22c5691"
+    },
+    {
+      "path": "website-reference/lib/api/discord/configuration.ts",
+      "source": "lib/api/discord/configuration.ts",
+      "sha256": "59305ab2d8818cf789be3a12bbe69f3e89fa4e9d22845890e6fa5fac39834bf2"
+    },
+    {
+      "path": "website-reference/lib/api/discord/evidence.ts",
+      "source": "lib/api/discord/evidence.ts",
+      "sha256": "9398a68e59c07ceeab577ca8c7b9cbc4204ea610be666056b8f4c8de0b5d5cb8"
+    },
+    {
+      "path": "website-reference/lib/api/discord/members.ts",
+      "source": "lib/api/discord/members.ts",
+      "sha256": "ff7bf41faba9e986628809c57f4d175ef48d68e1248840c536cbc0af1b92dcf0"
+    },
+    {
+      "path": "website-reference/lib/api/discord/menu-messages.ts",
+      "source": "lib/api/discord/menu-messages.ts",
+      "sha256": "9d5619bd45e07c13b6d69e03e31a0b61ccc983340eac611e70e4240a4b0450b1"
+    },
+    {
+      "path": "website-reference/lib/api/discord/moderation.ts",
+      "source": "lib/api/discord/moderation.ts",
+      "sha256": "dd24dd18b019dad13db0a26f613f4b7c0ac9ea618499ff9ea46686992154f747"
+    },
+    {
+      "path": "website-reference/lib/api/discord/operation-retry.ts",
+      "source": "lib/api/discord/operation-retry.ts",
+      "sha256": "2777a4e4b295505dfc2364f23e036acda01dc51808310af1a1b70f11d04cb9ab"
+    },
+    {
+      "path": "website-reference/lib/api/discord/operations.ts",
+      "source": "lib/api/discord/operations.ts",
+      "sha256": "56b68ab30d86c20f2905076fba70e3aa490e0edc54064e0597981a1151ff03ff"
+    },
+    {
+      "path": "website-reference/lib/api/discord/shared.ts",
+      "source": "lib/api/discord/shared.ts",
+      "sha256": "ea489956c442b8ad65a827ebe710583e28d8dbf108159c84080c568b088010a7"
+    },
+    {
+      "path": "website-reference/lib/api/signups.ts",
+      "source": "lib/api/signups.ts",
+      "sha256": "8f68a6b67b6de5dc72f253b2687e92edbd570150fb4825461190c2965b0ec845"
+    },
+    {
+      "path": "website-reference/lib/api/user-profile.ts",
+      "source": "lib/api/user-profile.ts",
+      "sha256": "5a75b281a4992626db5dcbc04abbab0041f50aa5830c495b27b60809a368e6b7"
+    },
+    {
+      "path": "website-reference/lib/bot-event-feed.ts",
+      "source": "lib/bot-event-feed.ts",
+      "sha256": "46209baf72d68d4a6786ac03bdc4dd65d05a3acfa5f7a3d3249b0d89cf3f6e64"
+    },
+    {
+      "path": "website-reference/lib/bot-events.ts",
+      "source": "lib/bot-events.ts",
+      "sha256": "c3ba54587c3fb385b63e60a9240eabeb47afc99ac6817ff7105f05cf32fec94e"
+    },
+    {
+      "path": "website-reference/lib/discord/config.ts",
+      "source": "lib/discord/config.ts",
+      "sha256": "b4acb43cbaf094e889e2750ee4ba1efa4dee1a44ce744d8660966b5f1072528a"
+    },
+    {
+      "path": "website-reference/lib/discord/diagnostics.ts",
+      "source": "lib/discord/diagnostics.ts",
+      "sha256": "c50459ceaa194e38bdaab18a074464a561e5c2d692b2c16903f04571ba2f9b09"
+    },
+    {
+      "path": "website-reference/lib/discord/evidence-maintenance.ts",
+      "source": "lib/discord/evidence-maintenance.ts",
+      "sha256": "f9220ff3a233dbec84219d54d83005f9340113ba9e4449a62596d504e92e45b0"
+    },
+    {
+      "path": "website-reference/lib/notification-preferences.ts",
+      "source": "lib/notification-preferences.ts",
+      "sha256": "3d3354de0590cc6bf254c31e56514bbb06a1ff51c3ea0bd9f853da7e4f3180bb"
+    },
+    {
+      "path": "website-reference/lib/orbat-schedule.ts",
+      "source": "lib/orbat-schedule.ts",
+      "sha256": "bc6a03d47df9b9f8d9b2159a7328be5d2bd643a6f10fe75f83933a7689bc3f15"
+    },
+    {
+      "path": "website-reference/lib/permissions.ts",
+      "source": "lib/permissions.ts",
+      "sha256": "283e4408999e80f4de0b50a6cf377cb356e1ae7fdde5edf0e895006d6eb941fc"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20260731120000_add_discord_bot_api_contracts/migration.sql",
+      "source": "prisma/migrations/20260731120000_add_discord_bot_api_contracts/migration.sql",
+      "sha256": "f49a015dafee80bfdf98751687962ea880986573b4148d4d06d65aafa84c8f83"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20260920000000_add_discord_permissions/migration.sql",
+      "source": "prisma/migrations/20260920000000_add_discord_permissions/migration.sql",
+      "sha256": "ae5ec93d7597f21163636e3ac5b1557ea3860dbed55cfe3c6469211c2bbf0942"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20260920010000_discord_web_admin/migration.sql",
+      "source": "prisma/migrations/20260920010000_discord_web_admin/migration.sql",
+      "sha256": "0e8c749d13fdd93163670234f61152107f33a02da262b62ce61ffd0265515b2a"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20260920112748_discord_web_admin/migration.sql",
+      "source": "prisma/migrations/20260920112748_discord_web_admin/migration.sql",
+      "sha256": "4f1dca9f50f6def76cbc5e6737e849015a71c431403d9acba82eaddf22ce41c2"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20261004000000_discord_operations/migration.sql",
+      "source": "prisma/migrations/20261004000000_discord_operations/migration.sql",
+      "sha256": "ce3ac7e72d47fe137bac241a72a005d5776c4d0f6e82f892a325424bea510c90"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20261004010000_discord_role_menu_messages/migration.sql",
+      "source": "prisma/migrations/20261004010000_discord_role_menu_messages/migration.sql",
+      "sha256": "c3be9edc8e88778974b9b47974d61e29f5144622b14fc39c7aaa6d9a21f99bbc"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20261004020000_discord_diagnostics_history/migration.sql",
+      "source": "prisma/migrations/20261004020000_discord_diagnostics_history/migration.sql",
+      "sha256": "a60b7334eb52b0f0c30238f1b0a00295ef1e1ce4f3f36db27a255c2fd47e88c0"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20261004030000_discord_announcement_rendering/migration.sql",
+      "source": "prisma/migrations/20261004030000_discord_announcement_rendering/migration.sql",
+      "sha256": "ddd54215e9c86fcb82c95f279763fe68bf4f858aa767c238f96198137ab4f5f9"
+    },
+    {
+      "path": "website-reference/prisma/migrations/20261004040000_discord_bulk_roles/migration.sql",
+      "source": "prisma/migrations/20261004040000_discord_bulk_roles/migration.sql",
+      "sha256": "64d03df9f593ebc28b531e3656e144bab42ffeb0c9a0dbc87b114e3b1c315a6f"
+    },
+    {
+      "path": "website-reference/prisma/schema.prisma",
+      "source": "prisma/schema.prisma",
+      "sha256": "3f2c8899d4ca3c04b9dadb31a43d6d6b938130c89825fa8e64ffb4b9f1eddbff"
+    },
+    {
+      "path": "website-reference/tests/api-integration/discord-admin.test.ts",
+      "source": "tests/api-integration/discord-admin.test.ts",
+      "sha256": "7c64dc399a0a9d597855e8238793a579903efc90d42ba7aa87cf424da3b3a581"
+    },
+    {
+      "path": "website-reference/tests/api-integration/discord-announcement-render.test.ts",
+      "source": "tests/api-integration/discord-announcement-render.test.ts",
+      "sha256": "94ee08cf2527700681ef1a9223d613df7fd782e52a93f9904bc0d4652cad9362"
+    },
+    {
+      "path": "website-reference/tests/api-integration/discord-bulk-roles.test.ts",
+      "source": "tests/api-integration/discord-bulk-roles.test.ts",
+      "sha256": "a5804b10c58257e5189b382604869142a0d71c6c04c367c5cd901e7c4d48ad0c"
+    },
+    {
+      "path": "website-reference/tests/api-integration/discord-diagnostics.test.ts",
+      "source": "tests/api-integration/discord-diagnostics.test.ts",
+      "sha256": "805b40b0f14b2af09223c20b35a616a2a11a02cad7f3dcdd5ed1160043657722"
+    },
+    {
+      "path": "website-reference/tests/api-integration/discord-recovery.test.ts",
+      "source": "tests/api-integration/discord-recovery.test.ts",
+      "sha256": "32f1287590fd9bf84c56d09112835d1bde98865fb86186730420137a90fbc523"
+    },
+    {
+      "path": "website-reference/tests/api/discord-announcement-list.test.ts",
+      "source": "tests/api/discord-announcement-list.test.ts",
+      "sha256": "7750b28b0bcc9a62c5d303fe01e672593e60f39b2c754894e3b146c6d74df552"
+    },
+    {
+      "path": "website-reference/tests/api/discord-announcement-render.test.ts",
+      "source": "tests/api/discord-announcement-render.test.ts",
+      "sha256": "6abf1545d2fea48bad89a6f80506160f343729fd0c32bcb8c4b81d951af59e0b"
+    },
+    {
+      "path": "website-reference/tests/api/discord-bulk-roles.test.ts",
+      "source": "tests/api/discord-bulk-roles.test.ts",
+      "sha256": "2dbe3964369de983de4a79dea3f0fefed1d544e3d8c8ed9c0334e4bed86a8a4a"
+    },
+    {
+      "path": "website-reference/tests/api/discord-commands.test.ts",
+      "source": "tests/api/discord-commands.test.ts",
+      "sha256": "2c774b974fdb40b29ccc4e059baa720d7df81ba0527db95f676ff54aec4e734f"
+    },
+    {
+      "path": "website-reference/tests/api/discord-configuration.test.ts",
+      "source": "tests/api/discord-configuration.test.ts",
+      "sha256": "ad880d68cd27961cf7b2d51d58f9dc29e35c153d67f3549189bae5f08bb00acc"
+    },
+    {
+      "path": "website-reference/tests/api/discord-diagnostics.test.ts",
+      "source": "tests/api/discord-diagnostics.test.ts",
+      "sha256": "364b3771d9a086d3366ed6091776a4a479bbceccd41361f4cb5582bfb2e590d8"
+    },
+    {
+      "path": "website-reference/tests/api/discord-members.test.ts",
+      "source": "tests/api/discord-members.test.ts",
+      "sha256": "38b315ea72fb3c4249e1f7c09ba7b8db76b3cdb31282a97c84bc1d87e8d5037d"
+    },
+    {
+      "path": "website-reference/tests/api/discord-menu-messages.test.ts",
+      "source": "tests/api/discord-menu-messages.test.ts",
+      "sha256": "bc2ee851e9bd6abb0590d6048095fd4f8e56d4ad6fac624d2a9c68f570b93b4a"
+    },
+    {
+      "path": "website-reference/tests/api/discord-moderation.test.ts",
+      "source": "tests/api/discord-moderation.test.ts",
+      "sha256": "43f0f3c0b34396377f238ddca79c30c4bbe79bed3928158a163bbddac1ed7fb7"
+    },
+    {
+      "path": "website-reference/tests/api/discord-operations.test.ts",
+      "source": "tests/api/discord-operations.test.ts",
+      "sha256": "e9c319e0c39253aab80a8cff61c783828ae3fa0b319b5aa2a1989173fcd5a653"
+    },
+    {
+      "path": "website-reference/tests/api/discord-permissions.test.ts",
+      "source": "tests/api/discord-permissions.test.ts",
+      "sha256": "ac152cd2047b63bf37a3ef74c216972cf6d0caa662a4ec6781675a19bc5c9803"
+    },
+    {
+      "path": "website-reference/tests/api/discord-shared.test.ts",
+      "source": "tests/api/discord-shared.test.ts",
+      "sha256": "e3d9746810adaa579f0994c5e94e4205a55a1b8d22a8253afb0d91806d666a2e"
+    },
+    {
+      "path": "website-reference/tests/ui/discord-admin.spec.ts",
+      "source": "tests/ui/discord-admin.spec.ts",
+      "sha256": "4c4623b3cbf30e17a5253d261a93cc82107782a49a87b6999752731958edcac4"
+    }
+  ]
+}
