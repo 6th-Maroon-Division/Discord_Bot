@@ -390,6 +390,62 @@ Test("website moderation decisions use captured roles and exemptions without loc
         var request = f.Website.Requests.Last(); Check(request.Path == "discord/cases" && request.Body.Items("roleIds").Select(v => v.GetString()).SequenceEqual(roleIds)); Check((await f.Store.Read()).BannedMembers.Contains(Fixture.Member) == (expected == "ban")); Check(f.Discord.Calls.Count == 0);
     }
 });
+Test("lost bulk outcomes recover after restart without a new lease or more Discord writes", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var plan = new DiscordBulkRoleAction { Id = 14, ConfigRevision = 7, Action = "apply_defaults", GuildId = Fixture.Guild, RoleIds = [Fixture.Role1] };
+    var command = new DiscordClaimedCommand { Id = 10, Kind = "bulk.execute", ClaimToken = "claim", Generation = 1, Payload = Wire.Element(new { bulkRequestKey = "reviewed-1" }) };
+    f.Website.Handler = (_, path, _, _) => path.StartsWith("discord/bulk-roles?") ? new[] { plan }
+        : path.EndsWith("/targets") ? new { roleIds = plan.RoleIds, memberIds = new[] { Fixture.Member }, skippedBanMemberIds = Array.Empty<string>(), recordedOutcomes = (object?)null, nextPage = (int?)null }
+        : path.StartsWith("ranks/") ? Array.Empty<object>() : throw new ApiFailure(503, "lost_response", null);
+    await Throws<ApiFailure>(() => new BulkActions(f.Website, f.Discord, f.Store, f.Config).Run(command, default));
+    var sent = f.Website.Requests.Last();
+    Check(sent.Path == "discord/bulk-roles/14/outcomes" && sent.Body.Items("outcomes").Single().Text("status") == "applied");
+    await f.Restart();
+    f.Website.Handler = (_, path, _, _) => path == sent.Path ? new { } : throw new Exception("Recovery must only submit outcomes");
+    var bulk = new BulkActions(f.Website, f.Discord, f.Store, f.Config);
+    await bulk.RecoverReceipts(f.Clock.Now, default);
+    await bulk.RecoverReceipts(f.Clock.Now, default);
+    Check(f.Website.Requests.Count(r => r.Path == sent.Path) == 2 && sent.Body.GetRawText() == f.Website.Requests.Last().Body.GetRawText());
+    Check(f.Discord.Calls.Count(c => c.StartsWith("role:")) == 1);
+});
+Test("receipt recovery backs off on outages and stops on a superseded claim", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var entry = new JournalEntry("bulk-outcomes:17:0", "bulk.outcomes", Wire.Element(new {
+        claimToken = "claim", generation = 1, page = 0, outcomes = new[] { new { memberId = Fixture.Member, status = "applied" } }
+    }), Result: Wire.Element(new { planId = 17 }));
+    await f.Store.Put(entry);
+    var bulk = new BulkActions(f.Website, f.Discord, f.Store, f.Config);
+    var attempts = 0;
+    f.Website.Handler = (_, _, _, _) => throw new ApiFailure(++attempts == 1 ? 503 : 409, "receipt_error", null);
+    await bulk.RecoverReceipts(f.Clock.Now, default);
+    await bulk.RecoverReceipts(f.Clock.Now, default);
+    Check(attempts == 1);
+    var due = (await f.Store.Read()).Work[entry.Id].Due!.Value;
+    await bulk.RecoverReceipts(due, default);
+    await bulk.RecoverReceipts(due, default);
+    Check(attempts == 2 && (await f.Store.Read()).Work[entry.Id].Phase == "failed" && f.Discord.Calls.Count == 0);
+});
+Test("revocation during a bulk page preserves partial results and stops role changes", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var plan = new DiscordBulkRoleAction { Id = 15, ConfigRevision = 7, Action = "apply_defaults", GuildId = Fixture.Guild, RoleIds = [Fixture.Role1] };
+    var command = new DiscordClaimedCommand { Id = 11, Kind = "bulk.execute", ClaimToken = "claim", Generation = 1, Payload = Wire.Element(new { bulkRequestKey = "reviewed-2" }) };
+    int reads = 0;
+    f.Website.Handler = (_, path, _, _) => {
+        if (path.StartsWith("discord/bulk-roles?")) return new[] { plan };
+        if (path.StartsWith("ranks/")) return Array.Empty<object>();
+        if (path.EndsWith("/targets")) {
+            if (++reads == 3) throw new ApiFailure(403, "forbidden", null);
+            return new { roleIds = plan.RoleIds, memberIds = new[] { Fixture.Member, "100000000000000041", "100000000000000042" }, skippedBanMemberIds = Array.Empty<string>(), recordedOutcomes = (object?)null, nextPage = (int?)null };
+        }
+        return new { };
+    };
+    var bulk = new BulkActions(f.Website, f.Discord, f.Store, f.Config);
+    await Throws<ApiFailure>(() => bulk.Run(command, default));
+    Check(reads == 3 && f.Discord.Calls.Count(c => c.StartsWith("role:")) == 1);
+    var sent = f.Website.Requests.Last();
+    Check(sent.Path == "discord/bulk-roles/15/outcomes");
+    Check(sent.Body.Items("outcomes").Select(item => item.Text("status")).SequenceEqual(new[] { "applied", "failed", "skipped" }));
+});
 Test("bulk partial failure records failed outcome and refuses successful completion", async () => {
     using var f = new Fixture(); await f.Ready(); f.Discord.FailRoles.Add(Fixture.Role1);
     var plan = new DiscordBulkRoleAction { Id = 1, ConfigRevision = 7, Action = "apply_defaults", GuildId = Fixture.Guild, RoleIds = [Fixture.Role1] };

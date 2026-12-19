@@ -5,6 +5,7 @@ public sealed class CommandExecutor(IWebsite website, StateStore store, Configur
     public async Task Claim(CancellationToken ct)
     {
         config.RequireFresh();
+        await bulk.RecoverReceipts(clock.GetUtcNow(), ct);
         var claim = await website.Post<DiscordClaimedCommand?>("discord/commands/claim", new { }, ct);
         if (claim == null) return;
         var key = "command:" + claim.Id;
