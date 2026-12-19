@@ -31,6 +31,8 @@ internal sealed class FakeDiscord : IDiscord
     public Dictionary<string, MemberState> Users { get; } = new();
     public Dictionary<string, MessageState> Messages { get; } = new();
     public HashSet<string> FailRoles { get; } = [];
+    public bool RejectNextWrite { get; set; }
+    public bool FailEditAfterEffect { get; set; }
     public bool FailSendAfterEffect { get; set; }
     public bool FailDelete { get; set; }
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
@@ -66,11 +68,19 @@ internal sealed class FakeDiscord : IDiscord
     public Task<MessageState?> Message(string channel, string id, CancellationToken ct) => Task.FromResult(Messages.GetValueOrDefault(id));
     public async IAsyncEnumerable<MessageState> History(string channel, DateTimeOffset since, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct) { await Task.CompletedTask; foreach (var m in Messages.Values.ToArray().Where(m => m.ChannelId == channel && m.SentAt >= since)) { ct.ThrowIfCancellationRequested(); yield return m; } }
     public Task<string> Send(string channel, OutgoingMessage outgoing, CancellationToken ct) {
+        if (RejectNextWrite) { RejectNextWrite = false; throw new ActionFailure("discord_rate_limit", true); }
         Outgoing.Add(outgoing); Calls.Add("send:" + channel); var id = (100000000000000100UL + (ulong)Messages.Count).ToString();
         Messages[id] = new(id, channel, "100000000000000002", outgoing.Content, DateTimeOffset.Parse("2026-10-04T12:00:00Z"), [], outgoing.Marker);
         if (FailSendAfterEffect) { FailSendAfterEffect = false; throw new ActionFailure("discord_timeout", true, uncertain: true); } return Task.FromResult(id);
     }
-    public Task Edit(string channel, string id, OutgoingMessage outgoing, CancellationToken ct) { if (!Messages.ContainsKey(id)) throw new ActionFailure("message_missing"); Outgoing.Add(outgoing); Calls.Add("edit:" + id); Messages[id] = Messages[id] with { Content = outgoing.Content, Marker = outgoing.Marker }; return Task.CompletedTask; }
+    public Task Edit(string channel, string id, OutgoingMessage outgoing, CancellationToken ct) {
+        if (!Messages.ContainsKey(id)) throw new ActionFailure("message_missing");
+        if (RejectNextWrite) { RejectNextWrite = false; throw new ActionFailure("discord_rate_limit", true); }
+        Outgoing.Add(outgoing); Calls.Add("edit:" + id);
+        Messages[id] = Messages[id] with { Content = outgoing.Content, Marker = outgoing.Marker, EditedAt = Now() };
+        if (FailEditAfterEffect) { FailEditAfterEffect = false; throw new ActionFailure("discord_timeout", true, uncertain: true); }
+        return Task.CompletedTask;
+    }
     public Task AddReactions(string channel, string id, string[] emojis, CancellationToken ct) { Calls.Add("reactions:" + id); return Task.CompletedTask; }
     public Task Delete(string channel, string id, CancellationToken ct) { Calls.Add("delete:" + id); if (FailDelete) throw new ActionFailure("permission_denied"); Messages.Remove(id); return Task.CompletedTask; }
     public List<(string Member, string Content)> DirectMessages { get; } = [];

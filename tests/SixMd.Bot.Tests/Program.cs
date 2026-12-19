@@ -41,8 +41,59 @@ Test("duplicate event does not duplicate durable invalidation", async () => {
 });
 Test("lost send response reconciles marker after restart without second send", async () => {
     using var f = new Fixture(); var outgoing = new OutgoingMessage("welcome", "stable-marker", [], []); f.Discord.FailSendAfterEffect = true;
-    await Throws<ActionFailure>(() => f.Effects.SendOnce("effect", Fixture.Channel, outgoing, default)); await f.Restart();
+    var confirmed = await f.Effects.SendOnce("effect", Fixture.Channel, outgoing, default);
+    Check(f.Discord.Messages.ContainsKey(confirmed)); await f.Restart();
     var id = await f.Effects.SendOnce("effect", Fixture.Channel, outgoing, default); Check(f.Discord.Messages.ContainsKey(id)); Check(f.Discord.Calls.Count(x => x.StartsWith("send:")) == 1);
+});
+Test("a rejected welcome can retry but an uncertain one only recovers its own receipt", async () => {
+    using var f = new Fixture(); var outgoing = new OutgoingMessage("welcome", "welcome:123", [], []);
+    f.Discord.RejectNextWrite = true;
+    var rejection = await Throws<ActionFailure>(() => f.Effects.SendOnce("welcome", Fixture.Channel, outgoing, default));
+    Check(rejection.Retryable && !rejection.Uncertain);
+    var sent = await f.Effects.SendOnce("welcome", Fixture.Channel, outgoing, default);
+    var record = (await f.Store.Read()).Work["welcome"];
+    await f.Store.Put(record with { Phase = "executing", Result = null });
+    await f.Restart();
+    Check(await f.Effects.SendOnce("welcome", Fixture.Channel, outgoing, default) == sent);
+    Check(f.Discord.Calls.Count(c => c.StartsWith("send:")) == 1);
+});
+Test("explicit announcement retries recover edits, preserve newer changes and retry definite rejections", async () => {
+    using var f = new Fixture();
+    f.Snapshot = f.Snapshot with { Settings = f.Snapshot.Settings with { AnnouncementsEnabled = true, AnnouncementChannelId = Fixture.Channel, AllowEveryoneMention = true } };
+    await f.Ready();
+    const string id = "100000000000000099";
+    f.Discord.Messages[id] = new(id, Fixture.Channel, Fixture.Member, "initial", f.Clock.Now, [], "command:1");
+    f.Website.Handler = (_, path, _, _) => path.StartsWith("discord/announcements/") ? new { announcement = new { messageId = id } } : new { name = "Operation" };
+    using var http = new HttpClient(new StaticHttp());
+    var announcements = new Announcements(f.Website, f.Discord, f.Store, f.Config, f.Effects, new(http), f.Locks);
+    DiscordClaimedCommand Claim(int n) => new() { Id = n, Kind = "announcement.reping", ClaimToken = "claim", Generation = 1,
+        Payload = Wire.Element(new { orbatId = 2, channelId = Fixture.Channel, mention = "everyone", missionText = "Mission" }) };
+    f.Discord.FailEditAfterEffect = true;
+    await announcements.Command(Claim(2), default);
+    await announcements.Command(Claim(2), default);
+    Check(f.Discord.Calls.Count(c => c.StartsWith("edit:")) == 1);
+    f.Discord.RejectNextWrite = true;
+    await Throws<ActionFailure>(() => announcements.Command(Claim(3), default));
+    await announcements.Command(Claim(3), default);
+    Check(f.Discord.Messages[id].Marker == "command:3");
+    f.Discord.RejectNextWrite = true;
+    await Throws<ActionFailure>(() => announcements.Command(Claim(4), default));
+    f.Discord.Messages[id] = f.Discord.Messages[id] with { EditedAt = f.Clock.Now.AddSeconds(5), Content = "Newer edit" };
+    var changed = await Throws<ActionFailure>(() => announcements.Command(Claim(4), default));
+    Check(changed.Code == "message_changed");
+    await f.Store.Put(new("announcement-effect:5", "announcement.effect", Claim(5).Payload, "executing"));
+    var unknown = await Throws<ActionFailure>(() => announcements.Command(Claim(5), default));
+    Check(unknown.Uncertain && f.Discord.Messages[id].Content == "Newer edit" && f.Discord.Calls.Count(c => c.StartsWith("edit:")) == 2);
+});
+Test("ambiguous matches and changed destinations never trigger another welcome", async () => {
+    using var f = new Fixture();
+    var outgoing = new OutgoingMessage("welcome", "welcome:123", [], []);
+    await f.Store.Put(new("effect", "message.effect", Wire.Element(new { channel = Fixture.Channel, startedAt = f.Clock.Now }), "uncertain"));
+    foreach (var id in new[] { "100000000000000091", "100000000000000092" })
+        f.Discord.Messages[id] = new(id, Fixture.Channel, Fixture.Member, "welcome", f.Clock.Now, [], outgoing.Marker);
+    var duplicate = await Throws<ActionFailure>(() => f.Effects.SendOnce("effect", Fixture.Channel, outgoing, default));
+    var moved = await Throws<ActionFailure>(() => f.Effects.SendOnce("effect", "100000000000000093", outgoing, default));
+    Check(duplicate.Code == "uncertain_message" && moved.Code == "message_target_changed" && f.Discord.Calls.Count == 0);
 });
 Test("uncertain absent message stops instead of duplicating welcome or ping", async () => {
     using var f = new Fixture(); await f.Store.Put(new("effect", "message.effect", Wire.Element(new { startedAt = f.Clock.Now }), "executing"));

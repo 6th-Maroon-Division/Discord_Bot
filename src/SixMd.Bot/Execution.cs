@@ -13,26 +13,52 @@ public sealed class KeyedLocks
 }
 public sealed class Effects(IDiscord discord, StateStore store, TimeProvider clock)
 {
+    private readonly KeyedLocks writes = new();
+
+    private async Task<string> Confirm(JournalEntry entry, string channel, string id, CancellationToken ct)
+    {
+        await store.Put(entry with { Phase = "done", Result = Wire.Element(new { messageId = id, channelId = channel }) }, ct);
+        return id;
+    }
+
+    private async Task<string> FindSent(JournalEntry entry, string channel, string marker, CancellationToken ct)
+    {
+        // Only our own messages expose a marker through the Discord adapter.
+        var since = DateTimeOffset.Parse(entry.Payload.Text("startedAt")).AddMinutes(-1);
+        string? found = null;
+        await foreach (var existing in discord.History(channel, since, ct)) {
+            if (existing.Marker != marker) continue;
+            if (found != null) throw new ActionFailure("uncertain_message", uncertain: true);
+            found = existing.Id;
+        }
+        // Deletion, visibility and replication delays can all hide a successful send.
+        if (found == null) throw new ActionFailure("uncertain_message", uncertain: true);
+        return await Confirm(entry, channel, found, ct);
+    }
+
     public async Task<string> SendOnce(string key, string channel, OutgoingMessage message, CancellationToken ct)
     {
+        using var held = await writes.Acquire(channel, ct);
         var state = await store.Read(ct);
         if (state.Work.TryGetValue(key, out var prior)) {
+            if (prior.Payload.Text("channel", channel) != channel || prior.Payload.Text("marker", message.Marker) != message.Marker)
+                throw new ActionFailure("message_target_changed", uncertain: true);
             if (prior.Result is { } result && result.Text("messageId") is { Length: > 0 } id) return id;
-            if (prior.Phase is "executing" or "uncertain") {
-                // A gateway/HTTP timeout is not proof that a create failed. Search only bot-marked effects.
-                var found = new List<string>();
-                await foreach (var existing in discord.History(channel, DateTimeOffset.Parse(prior.Payload.Text("startedAt")), ct)) if (existing.Marker == message.Marker) found.Add(existing.Id);
-                if (found.Count == 1) { var foundId = found[0]; await store.Put(prior with { Phase = "done", Result = Wire.Element(new { messageId = foundId, channelId = channel }) }, ct); return foundId; }
-                throw new ActionFailure("uncertain_message", uncertain: true); // absence is not reliable proof after deletion/history revocation
-            }
+            if (prior.Phase is "executing" or "uncertain") return await FindSent(prior, channel, message.Marker, ct);
         }
-        var entry = new JournalEntry(key, "message.effect", Wire.Element(new { channel, startedAt = clock.GetUtcNow() }), "executing");
+        var entry = new JournalEntry(key, "message.effect", Wire.Element(new { channel, marker = message.Marker, startedAt = clock.GetUtcNow() }), "executing");
         await store.Put(entry, ct);
-        try {
-            var id = await discord.Send(channel, message, ct);
-            await store.Put(entry with { Phase = "done", Result = Wire.Element(new { messageId = id, channelId = channel }) }, ct);
-            return id;
-        } catch { await store.Put(entry with { Phase = "uncertain" }, CancellationToken.None); throw; }
+        string sent;
+        try { sent = await discord.Send(channel, message, ct); }
+        catch (ActionFailure failure) when (!failure.Uncertain) {
+            await store.Put(entry with { Phase = "rejected" }, CancellationToken.None);
+            throw;
+        }
+        catch (ActionFailure) {
+            await store.Put(entry with { Phase = "uncertain" }, CancellationToken.None);
+            return await FindSent(entry, channel, message.Marker, ct);
+        }
+        return await Confirm(entry, channel, sent, ct);
     }
 }
 public sealed class OutageAlerts(IDiscord discord, StateStore store, string recipient, TimeProvider clock)

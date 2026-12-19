@@ -27,19 +27,38 @@ public sealed class Announcements(IWebsite website, IDiscord discord, StateStore
         if (command.Kind is "announcement.publish" or "announcement.repost") messageId = await effects.SendOnce("announcement-effect:" + command.Id, destination, message, ct);
         else {
             if (existingId.Length == 0) throw new ActionFailure("message_missing");
-            var effectId = "announcement-effect:" + command.Id;
-            var state = await store.Read(ct);
-            if (command.Kind == "announcement.reping" && state.Work.TryGetValue(effectId, out var effect) && effect.Phase is "executing" or "uncertain") {
-                var actual = await discord.Message(destination, existingId, ct);
-                if (actual?.Marker != message.Marker) throw new ActionFailure("uncertain_reping", uncertain: true);
-            } else if (!state.Work.TryGetValue(effectId, out var finished) || finished.Phase != "done") {
-                await store.Put(new(effectId, "announcement.effect", command.Payload, "executing"), ct);
-                await discord.Edit(destination, existingId, message, ct);
-            }
+            await EditOnce("announcement-effect:" + command.Id, destination, existingId, message, ct);
             messageId = existingId;
-            await store.Put(new(effectId, "announcement.effect", command.Payload, "done"), ct);
         }
         return new() { ["channelId"] = destination, ["messageId"] = messageId };
+    }
+    private async Task EditOnce(string key, string channel, string id, OutgoingMessage message, CancellationToken ct)
+    {
+        var prior = (await store.Read(ct)).Work.GetValueOrDefault(key);
+        if (prior != null && (prior.Payload.Text("channelId", channel) != channel || prior.Payload.Text("messageId", id) != id))
+            throw new ActionFailure("message_target_changed", uncertain: true);
+        if (prior?.Phase == "done") return;
+        var actual = await discord.Message(channel, id, ct) ?? throw new ActionFailure("message_missing");
+        var entry = new JournalEntry(key, "announcement.effect", Wire.Element(new {
+            channelId = channel, messageId = id, previousMarker = actual.Marker, editedAt = actual.EditedAt
+        }), "executing");
+        if (actual.Marker != message.Marker) {
+            // A different marker after a lost response may be a newer roster edit.
+            if (prior?.Phase is "executing" or "uncertain") throw new ActionFailure("uncertain_edit", uncertain: true);
+            if (prior?.Phase == "rejected" && (prior.Payload.Text("previousMarker") != entry.Payload.Text("previousMarker")
+                || prior.Payload.Text("editedAt") != entry.Payload.Text("editedAt"))) throw new ActionFailure("message_changed");
+            await store.Put(entry, ct);
+            try { await discord.Edit(channel, id, message, ct); }
+            catch (ActionFailure failure) when (!failure.Uncertain) {
+                await store.Put(entry with { Phase = "rejected" }, CancellationToken.None);
+                throw;
+            }
+            catch (ActionFailure) {
+                if ((await discord.Message(channel, id, ct))?.Marker != message.Marker)
+                    throw new ActionFailure("uncertain_edit", uncertain: true);
+            }
+        }
+        await store.Put(entry with { Phase = "done" }, ct);
     }
     public async Task Reconcile(CancellationToken ct)
     {

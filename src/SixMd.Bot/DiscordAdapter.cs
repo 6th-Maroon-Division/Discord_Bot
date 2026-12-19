@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace SixMd.Bot;
 public sealed record MemberState(string Id, string DisplayName, string? Nickname, string[] Roles, DateTimeOffset? TimeoutUntil, bool Banned = false, bool IsOwner = false);
 public sealed record AttachmentData(string Name, string ContentType, string Url, long Size);
-public sealed record MessageState(string Id, string ChannelId, string AuthorId, string Content, DateTimeOffset SentAt, AttachmentData[] Attachments, string? Marker = null);
+public sealed record MessageState(string Id, string ChannelId, string AuthorId, string Content, DateTimeOffset SentAt, AttachmentData[] Attachments, string? Marker = null, DateTimeOffset? EditedAt = null);
 public sealed record OutgoingMessage(string Content, string Marker, string[] MentionUsers, string[] MentionRoles, bool MentionEveryone = false, byte[]? Image = null, string? ImageName = null, int? OrbatId = null, string? OrbatUrl = null, bool Signup = false, bool Availability = false, string? Title = null, string? Summary = null, string? Schedule = null, string? InteractionPrefix = null, MessageCard? Card = null);
 public interface IDiscord
 {
@@ -185,7 +185,7 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
         return await timeoutTransport.Apply(guild, member, duration, beforeDispatch, ct);
     }
     public async Task Timeout(string guild, string member, DateTimeOffset? until, CancellationToken ct) { await GuardUser(guild, member, GuildPermission.ModerateMembers, ct); await timeoutTransport.Write(guild, member, until, ct); }
-    private static MessageState Project(IMessage m) => new(m.Id.ToString(), m.Channel.Id.ToString(), m.Author.Id.ToString(), m.Content, m.Timestamp, m.Attachments.Select(a => new AttachmentData(a.Filename, a.ContentType ?? "application/octet-stream", a.Url, a.Size)).ToArray(), m.Embeds.FirstOrDefault()?.Footer?.Text);
+    private MessageState Project(IMessage m) => new(m.Id.ToString(), m.Channel.Id.ToString(), m.Author.Id.ToString(), m.Content, m.Timestamp, m.Attachments.Select(a => new AttachmentData(a.Filename, a.ContentType ?? "application/octet-stream", a.Url, a.Size)).ToArray(), m.Author.Id == client.CurrentUser.Id ? m.Embeds.FirstOrDefault()?.Footer?.Text : null, m.EditedTimestamp);
     public async Task<MessageState?> Message(string channel, string message, CancellationToken ct) { var c = await Channel(channel, ct); var m = await Call(() => c.GetMessageAsync(Id(message), options: Options(ct))); return m == null ? null : Project(m); }
     public async IAsyncEnumerable<MessageState> History(string channel, DateTimeOffset since, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
