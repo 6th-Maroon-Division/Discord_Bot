@@ -25,6 +25,21 @@ Test("rejected snapshot does not acknowledge newer revision", async () => {
     await Throws<ActionFailure>(() => f.Config.Verify(default)); Check(f.Config.Current!.Revision == 7);
     await f.Config.Heartbeat(default); Check(f.Website.Requests.Last().Body.Number("appliedRevision") == 7);
 });
+Test("heartbeat keeps unnamed guild channels and bounds labels without splitting emoji", async () => {
+    using var f = new Fixture(); await f.Ready();
+    var prefix = new string('a', 99);
+    f.Discord.Inventory = f.Discord.Inventory with {
+        Channels = [new("100000000000000011", null!, false), new("100000000000000012", "announcements", true)],
+        Roles = [new("100000000000000013", prefix + "🚀", true)]
+    };
+    await f.Config.Heartbeat(default);
+    var metadata = f.Website.Requests.Last().Body.GetProperty("metadata");
+    var channels = metadata.Items("channels");
+    Check(channels.Length == 2 && channels[0].Text("name") == "Unnamed channel");
+    Check(channels[0].Text("id") == "100000000000000011" && !channels[0].Flag("manageable"));
+    Check(channels[1].Text("name") == "announcements" && channels[1].Flag("manageable"));
+    Check(metadata.Items("roles").Single().Text("name") == prefix);
+});
 Test("final event page uses signed-64-bit decimal resume cursor atomically", async () => {
     using var f = new Fixture();
     const string cursor = "9223372036854775807";
@@ -599,6 +614,7 @@ Test("preflight checks website and Discord without writes or recovery state chan
     var start = f.Website.Requests.Count; using var output = new StringWriter();
     var result = await new Preflight(f.Website, _ => Task.FromResult<IDiscord>(f.Discord)).Run(output, default);
     Check(result == 0 && output.ToString().Contains("preflight_passed"));
+    Check(output.ToString().Contains("fetching_configuration") && output.ToString().Contains("checking_inventory"));
     Check(f.Website.Requests.Skip(start).All(r => r.Method == "GET") && f.Discord.Calls.Count == 0);
     Check(await File.ReadAllTextAsync(Path.Combine(f.DirectoryPath, "recovery.json")) == before);
     Check(f.Website.Requests.Skip(start).Count(r => r.Path.StartsWith("events?")) == 5);
@@ -1174,6 +1190,45 @@ Test("reviewed punishment retries bind the execution reservation to the live sta
     var reservation = f.Website.Requests.Single(r => r.Path.EndsWith("/execution") && r.Body.Text("action") == "reserve").Body;
     Check(reservation.Number("commandId") == 33 && reservation.Number("generation") == 2 && reservation.Text("claimToken") == "review-claim");
     Check((await f.Store.Read()).Work["command:33"].Phase == "done" && f.Discord.Calls.Count(c => c.StartsWith("timeout:")) == 1);
+});
+Test("legacy localhost journal stays isolated from production and retains pending work", async () => {
+    using var f = new Fixture();
+    var local = new Uri("http://localhost:3000/api/");
+    var remote = new Uri("https://example.test/api/");
+    var snapshot = f.Snapshot with { SchemaVersion = 1, Settings = f.Snapshot.Settings with { WebsiteUrl = "http://localhost:3000" } };
+    await f.Store.Change(s => s.Configuration = new(snapshot, f.Clock.Now));
+    await f.Store.Put(new("keep", "cleanup", Wire.Element(new { caseId = 1 })));
+    f.Store.Dispose();
+    var file = Path.Combine(f.DirectoryPath, "recovery.json");
+    var root = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllBytesAsync(file))!;
+    var cached = root["configuration"]!["snapshot"]!;
+    var settings = cached["settings"]!.AsObject();
+    settings.Remove("trainingNotificationChannelId");
+    settings.Remove("promotionNotificationChannelId");
+    var legacy = root.ToJsonString();
+    await File.WriteAllTextAsync(file, legacy);
+    Check(StateStore.SelectDirectory(f.DirectoryPath, local, false) == f.DirectoryPath);
+    var error = await Throws<ActionFailure>(() => Task.FromResult(StateStore.SelectDirectory(f.DirectoryPath, remote, false)));
+    Check(error.Code == "use_production_state");
+    var production = StateStore.SelectDirectory(f.DirectoryPath, remote, true);
+    Check(!Directory.Exists(production));
+    using (var isolated = new StateStore(production)) {
+        Check((await isolated.Read()).Work.Count == 0);
+        await isolated.Put(new("production", "report", Wire.Element(new { })));
+    }
+    using (var reopened = new StateStore(StateStore.SelectDirectory(f.DirectoryPath, remote, true)))
+        Check((await reopened.Read()).Work.Keys.Single() == "production");
+    await f.Restart();
+    Check(f.Config.Current == null && (await f.Store.Read()).Work.Keys.Single() == "keep");
+    Check(await File.ReadAllTextAsync(file) == legacy);
+    f.Snapshot = f.Snapshot with { Settings = f.Snapshot.Settings with { GuildId = "100000000000000029" } };
+    Check((await Throws<ActionFailure>(() => f.Config.Verify(default))).Code == "guild_changed");
+    f.Store.Dispose();
+    cached["schemaVersion"] = 2;
+    await File.WriteAllTextAsync(file, root.ToJsonString());
+    await Throws<InvalidDataException>(() => Task.FromResult(new StateStore(f.DirectoryPath)));
+    await File.WriteAllTextAsync(file, legacy);
+    using var unlocked = new StateStore(f.DirectoryPath);
 });
 Test("protocol upgrade preserves recovery work but requires a fresh configuration", async () => {
     using var f = new Fixture(); await f.Ready();

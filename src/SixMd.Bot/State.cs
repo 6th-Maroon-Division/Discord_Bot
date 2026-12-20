@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 namespace SixMd.Bot;
 
 public sealed record JournalEntry(string Id, string Kind, JsonElement Payload, string Phase = "pending", int Attempts = 0, DateTimeOffset? Due = null, JsonElement? Result = null, string? ErrorCode = null);
@@ -34,8 +35,53 @@ public sealed class StateStore : IDisposable
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         path = Path.Combine(directory, "recovery.json");
         processLock = new(Path.Combine(directory, "process.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        state = File.Exists(path) ? JsonSerializer.Deserialize<RecoveryState>(File.ReadAllBytes(path), Wire.Json) ?? throw new InvalidDataException("Invalid journal") : new();
-        if (state.FormatVersion != 1) throw new InvalidDataException("Unsupported journal version");
+        try { state = Load(path); }
+        catch { processLock.Dispose(); throw; }
+    }
+
+    private static RecoveryState Load(string file)
+    {
+        if (!File.Exists(file)) return new();
+        try {
+            var bytes = File.ReadAllBytes(file);
+            using var document = JsonDocument.Parse(bytes);
+            // Only adapt a legacy local cache. Live API and v2 journal validation stay strict.
+            if (document.RootElement.TryGetProperty("configuration", out var cache)
+                && cache.ValueKind == JsonValueKind.Object && cache.TryGetProperty("snapshot", out var snapshot)
+                && snapshot.ValueKind == JsonValueKind.Object && snapshot.Number("schemaVersion") == 1) {
+                var root = JsonNode.Parse(bytes)!;
+                if (root["configuration"]?["snapshot"]?["settings"] is JsonObject settings) {
+                    settings.TryAdd("trainingNotificationChannelId", "");
+                    settings.TryAdd("promotionNotificationChannelId", "");
+                }
+                bytes = JsonSerializer.SerializeToUtf8Bytes(root);
+            }
+            var loaded = JsonSerializer.Deserialize<RecoveryState>(bytes, Wire.Json) ?? throw new InvalidDataException("Invalid journal");
+            if (loaded.FormatVersion != 1) throw new InvalidDataException("Unsupported journal version");
+            return loaded;
+        } catch (Exception e) when (e is JsonException or InvalidOperationException) {
+            throw new InvalidDataException("Invalid journal", e);
+        }
+    }
+
+    public static string SelectDirectory(string root, Uri apiUrl, bool production)
+    {
+        var original = Load(Path.Combine(root, "recovery.json"));
+        var localCache = Uri.TryCreate(original.Configuration?.Snapshot.Settings.WebsiteUrl, UriKind.Absolute, out var url) && url.IsLoopback;
+        var separate = Path.Combine(root, "production");
+        if (production) {
+            if (apiUrl.IsLoopback) throw new ActionFailure("production_requires_remote_api");
+            // Never silently replace a possible production recovery journal.
+            if (File.Exists(Path.Combine(root, "recovery.json")) && !localCache)
+                throw new ActionFailure("existing_journal_requires_review");
+            Load(Path.Combine(separate, "recovery.json"));
+            return separate;
+        }
+        if (!apiUrl.IsLoopback && (localCache || File.Exists(Path.Combine(separate, "recovery.json"))))
+            throw new ActionFailure("use_production_state");
+        if (apiUrl.IsLoopback && !localCache && original.Configuration != null)
+            throw new ActionFailure("recovery_environment_mismatch");
+        return root;
     }
     public async Task<RecoveryState> Read(CancellationToken ct = default)
     {

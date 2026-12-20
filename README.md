@@ -71,6 +71,15 @@ Announcements show start and end times in each Discord viewer’s timezone when 
 
 ## State and execution
 
+When switching a localhost development checkout to a **first** production deployment, keep the development journal intact. Use `--production-state` on every production start to keep production work in `state/production/`. If production already runs elsewhere, stop that instance and transfer its protected journal before starting here. Never start a second worker or use an empty journal to bypass uncertain work.
+
+```sh
+dotnet run --project src/SixMd.Bot -c Release -- --production-state --check-state
+dotnet run --project src/SixMd.Bot -c Release -- --production-state
+```
+
+The first command checks local journal selection and readability without connecting or writing. A first deployment reports `no_existing_journal`. This is separate from the network and permission check (`--check`). Existing production installations using the default journal should continue using it.
+
 Use exactly one process per website integration. The process takes an exclusive lock in `state/` under its working directory. The journal is permission-restricted, atomically replaced and flushed to disk. A corrupt/unsupported journal stops startup; it is never silently replaced. Preserve this directory during updates and restarts.
 
 The journal stores verified configuration/time, five decimal-string resume cursors, an event inbox, command claim identity/generation, immutable report/interaction receipts, message-effect markers and IDs, name revisions/echoes, ban/release fences and pending evidence. It stores recovery information, not an independently editable policy. Configuration verification and the complete snapshot apply together. Heartbeats acknowledge the applied revision even when the website has saved a newer one.

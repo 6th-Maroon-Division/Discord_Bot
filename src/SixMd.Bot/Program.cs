@@ -7,18 +7,25 @@ public static class Program
     public static async Task<int> Main(string[] args)
     {
         if (args.Contains("--version")) { Console.WriteLine("6MD bot 0.2.0 (.NET 10 / Discord.Net 3.20.1)"); return 0; }
-        if (args.Contains("--help")) { Console.WriteLine("Usage: dotnet run --project src/SixMd.Bot -- [--check | --version | --help]\n--check performs read-only website and Discord gateway checks without action workers or recovery-state writes."); return 0; }
-        if (args.Any(arg => arg != "--check")) { Console.Error.WriteLine("Unknown argument. Use --help."); return 2; }
+        if (args.Contains("--help")) { Console.WriteLine("Usage: dotnet run --project src/SixMd.Bot -- [--check | --check-state | --version | --help] [--production-state]\n--check performs read-only website and Discord gateway checks without action workers or recovery-state writes."); return 0; }
+        if (args.Any(arg => arg is not ("--check" or "--check-state" or "--production-state"))) { Console.Error.WriteLine("Unknown argument. Use --help."); return 2; }
         var stage = "bootstrap";
         try {
             var bootstrap = Bootstrap.Load();
             Diagnostics.Write(Console.Out, stage, new("ok", "bootstrap_loaded"));
-            if (args.Contains("--check")) return await Check(bootstrap);
+            if (args.Contains("--check")) { stage = "preflight"; return await Check(bootstrap); }
             using var stop = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
             using var signal = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
             stage = "recovery_state";
-            using var state = new StateStore(Path.Combine(Directory.GetCurrentDirectory(), "state"));
+            var production = args.Contains("--production-state");
+            var directory = StateStore.SelectDirectory(Path.Combine(Directory.GetCurrentDirectory(), "state"), bootstrap.ApiUrl, production);
+            if (args.Contains("--check-state")) {
+                var exists = File.Exists(Path.Combine(directory, "recovery.json"));
+                Diagnostics.Write(Console.Out, stage, new("ok", exists ? "journal_readable" : "no_existing_journal", Field: production ? "production" : "default"));
+                return 0;
+            }
+            using var state = new StateStore(directory);
             Diagnostics.Write(Console.Out, stage, new("ok", "recovery_state_ready"));
             using var websiteHttp = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
             using var timeoutHttp = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };

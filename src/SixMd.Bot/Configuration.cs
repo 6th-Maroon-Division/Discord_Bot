@@ -9,6 +9,7 @@ public sealed record InventoryItem(string Id, string Name, bool Manageable);
 public sealed record Inventory(InventoryItem[] Roles, InventoryItem[] Channels, Capability[] Permissions, DateTimeOffset ObservedAt, Issue[] Issues);
 public sealed class ConfigurationManager(IWebsite website, StateStore store, IDiscord discord, TimeProvider clock)
 {
+    private string? cachedGuild;
     public DiscordConfig? Current { get; private set; }
     public DateTimeOffset VerifiedAt { get; private set; }
     public Inventory? Inventory { get; private set; }
@@ -23,6 +24,7 @@ public sealed class ConfigurationManager(IWebsite website, StateStore store, IDi
         var state = await store.Read(ct);
         RankMappings = state.RankMappings;
         var cached = state.Configuration;
+        cachedGuild = cached?.Snapshot.Settings.GuildId;
         // A protocol upgrade needs a fresh website snapshot; preserve all recovery work.
         if (cached != null && cached.Snapshot.SchemaVersion == 2) { Validate(cached.Snapshot); Current = cached.Snapshot; VerifiedAt = cached.VerifiedAt; }
     }
@@ -31,7 +33,7 @@ public sealed class ConfigurationManager(IWebsite website, StateStore store, IDi
         var candidate = await website.Get<DiscordConfig>("discord/config", ct);
         try { Validate(candidate); }
         catch (ActionFailure failure) { ValidationIssues = [new(failure.Code, "error")]; throw; }
-        if (Current != null && candidate.Settings.GuildId != Current.Settings.GuildId) throw new ActionFailure("guild_changed");
+        if ((Current?.Settings.GuildId ?? cachedGuild) is { Length: > 0 } previousGuild && candidate.Settings.GuildId != previousGuild) throw new ActionFailure("guild_changed");
         var mappings = candidate.Settings.GuildId.Length == 0 ? [] : (await website.All<JsonElement>($"ranks/discord-roles?guildId={candidate.Settings.GuildId}&activeOnly=true", ct)).ToArray();
         var protectedIds = mappings.Select(m => m.Text("discordRoleId")).ToHashSet();
         if (candidate.Settings.DefaultRoleIds.Any(protectedIds.Contains) || Menus(candidate.Settings).Any(m => m.Entries.Any(e => protectedIds.Contains(e.RoleId)))) { ValidationIssues = [new("protected_rank_role", "error")]; throw new ActionFailure("protected_rank_role"); }
@@ -43,6 +45,16 @@ public sealed class ConfigurationManager(IWebsite website, StateStore store, IDi
         if (discord is DiscordNetAdapter adapter) adapter.SetRequestTimeout(TimeSpan.FromSeconds(candidate.Settings.RequestTimeoutSeconds));
         if (website is WebsiteClient client) client.Timeout = TimeSpan.FromSeconds(candidate.Settings.RequestTimeoutSeconds);
     }
+    // Discord.Net may return an unnamed placeholder for a guild channel.
+    // Preserve IDs and permissions, including inaccessible channels, in the website inventory.
+    internal static InventoryItem[] HeartbeatItems(InventoryItem[] items, string fallback) =>
+        items.Take(1000).Select(item => {
+            var name = string.IsNullOrWhiteSpace(item.Name) ? fallback : item.Name;
+            // Website limits are measured in UTF-16 code units.
+            if (name.Length > 100) name = name[..(char.IsHighSurrogate(name[99]) ? 99 : 100)];
+            return item with { Name = name };
+        }).ToArray();
+
     public async Task Heartbeat(CancellationToken ct)
     {
         if (Current == null || string.IsNullOrEmpty(Current.Settings.GuildId)) return;
@@ -51,7 +63,7 @@ public sealed class ConfigurationManager(IWebsite website, StateStore store, IDi
         var issues = inventory.Issues.Concat(ValidationIssues).Concat(Fresh ? [] : new[] { new Issue("configuration_stale", "error") }).Take(100).ToArray();
         await website.Post<JsonElement>("discord/heartbeat", new {
             guildId = Current.Settings.GuildId, appliedRevision = Current.Revision, botVersion = "0.2.0", health = ValidationIssues.Length > 0 ? "configuration_failed" : Fresh && issues.Length == 0 ? "healthy" : "degraded",
-            metadata = new { roles = inventory.Roles.Take(1000), channels = inventory.Channels.Take(1000) }, metadataObservedAt = inventory.ObservedAt,
+            metadata = new { roles = HeartbeatItems(inventory.Roles, "Unnamed role"), channels = HeartbeatItems(inventory.Channels, "Unnamed channel") }, metadataObservedAt = inventory.ObservedAt,
             diagnostics = new { configRevision = Current.Revision, supportedSchemaVersions = new[] { 2 }, pendingCount = state.Work.Values.Count(w => w.Phase is not ("done" or "failed" or "superseded")), failedCount = state.Work.Values.Count(w => w.Phase == "failed"), issues,
                 permissions = inventory.Permissions.Select(p => new { capability = p.CapabilityName, granted = p.Granted }) }
         }, ct);

@@ -59,7 +59,7 @@ public sealed class BotRuntime(IWebsite website, IDiscord discord, StateStore st
                 if (!apiAvailable) await alerts.Update(false, !config.Fresh, ct);
                 if (discord.Connected && config.Current != null && clock.GetUtcNow() >= nextHeartbeat) {
                     nextHeartbeat = clock.GetUtcNow().AddSeconds(config.Current.Settings.HeartbeatSeconds);
-                    try { await config.Heartbeat(ct); } catch (Exception e) when (e is ApiFailure or ActionFailure) { Log(e); }
+                    try { await config.Heartbeat(ct); } catch (Exception e) when (e is ApiFailure or ActionFailure) { Log(e, "heartbeat"); }
                 }
             } catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) when (e is ApiFailure or ActionFailure) { apiAvailable = false; Log(e); }
@@ -163,5 +163,5 @@ public sealed class BotRuntime(IWebsite website, IDiscord discord, StateStore st
         }
         await store.Put(entry with { Phase = "done" }, ct);
     }
-    private static void Log(Exception e) => Console.Error.WriteLine(Wire.Element(new { timestamp = DateTimeOffset.UtcNow, code = e is ApiFailure af ? af.Code : e is ActionFailure action ? action.Code : "discord_error", correlationId = e is ApiFailure api ? api.CorrelationId : null }).GetRawText());
+    private static void Log(Exception e, string stage = "worker") => Console.Error.WriteLine(Wire.Element(new { timestamp = DateTimeOffset.UtcNow, stage, code = e is ApiFailure af ? af.Code : e is ActionFailure action ? action.Code : "discord_error", correlationId = e is ApiFailure api ? api.CorrelationId : null }).GetRawText());
 }

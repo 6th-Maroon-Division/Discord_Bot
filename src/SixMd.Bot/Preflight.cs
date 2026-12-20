@@ -9,6 +9,7 @@ public sealed class Preflight(IWebsite website, Func<CancellationToken, Task<IDi
         void Emit(string stage, Diagnostic result) { Diagnostics.Write(output, stage, result); if (result.Status == "error") failures++; }
         DiscordConfig snapshot;
         try {
+            Emit("website_config", new("info", "fetching_configuration"));
             snapshot = await website.Get<DiscordConfig>("discord/config", ct);
             ConfigurationManager.Validate(snapshot);
             if (website is WebsiteClient client) client.Timeout = TimeSpan.FromSeconds(snapshot.Settings.RequestTimeoutSeconds);
@@ -31,7 +32,14 @@ public sealed class Preflight(IWebsite website, Func<CancellationToken, Task<IDi
             var discord = await connect(ct);
             Emit("discord_gateway", new("ok", "gateway_ready"));
             if (settings.GuildId.Length > 0) {
+                Emit("guild_inventory", new("info", "checking_inventory"));
                 var inventory = await discord.Observe(settings, ct);
+                var roles = ConfigurationManager.HeartbeatItems(inventory.Roles, "Unnamed role");
+                var channels = ConfigurationManager.HeartbeatItems(inventory.Channels, "Unnamed channel");
+                if (roles.Concat(channels).Any(item => item.Name is not { Length: <= 100 } ||
+                    item.Id.Length is < 17 or > 20 || !item.Id.All(char.IsAsciiDigit) || !ulong.TryParse(item.Id, out _)))
+                    Emit("heartbeat_metadata", new("error", "invalid_inventory_item"));
+                else Emit("heartbeat_metadata", new("ok", "inventory_metadata_valid"));
                 foreach (var issue in inventory.Issues) Emit("guild_inventory", new(issue.Severity, issue.Code, issue.ResourceId, issue.Field));
                 foreach (var role in mappings.Select(m => m.Text("discordRoleId")).Distinct()) {
                     var item = inventory.Roles.FirstOrDefault(r => r.Id == role);

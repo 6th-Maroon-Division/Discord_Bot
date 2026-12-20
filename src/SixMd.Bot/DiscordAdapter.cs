@@ -122,7 +122,13 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
     {
         await Task.CompletedTask; ct.ThrowIfCancellationRequested(); var g = Guild(s.GuildId);
         var roles = g.Roles.Select(r => new InventoryItem(r.Id.ToString(), r.Name, RoleSafe(g, r, false))).ToArray();
-        var channels = g.Channels.Select(c => { var p = g.CurrentUser.GetPermissions(c); return new InventoryItem(c.Id.ToString(), c.Name, p.ViewChannel && p.SendMessages); }).ToList();
+        // Discord.Net may expose unknown types as plain SocketGuildChannel with
+        // ChannelType.Text. Resolving permissions on that placeholder throws.
+        var channels = g.Channels.Select(c => {
+            if (c is not IMessageChannel) return new InventoryItem(c.Id.ToString(), c.Name, false);
+            var p = g.CurrentUser.GetPermissions(c);
+            return new InventoryItem(c.Id.ToString(), c.Name, p.ViewChannel && p.SendMessages);
+        }).ToList();
         var permissions = new List<Capability> {
             new("roles.manage", g.CurrentUser.GuildPermissions.ManageRoles), new("members.nickname", g.CurrentUser.GuildPermissions.ManageNicknames), new("members.ban", g.CurrentUser.GuildPermissions.BanMembers), new("members.timeout", g.CurrentUser.GuildPermissions.ModerateMembers) };
         var issues = new List<Issue>(coverageIssues);
@@ -135,6 +141,10 @@ public sealed class DiscordNetAdapter(DiscordSocketClient client, DiscordTimeout
             try { channel = await Call(() => client.Rest.GetChannelAsync(Id(channelId), Options(ct))) as IGuildChannel; }
             catch (ActionFailure) { issues.Add(new("channel_missing", "error", ResourceId: channelId)); continue; }
             if (channel == null || channel.GuildId != g.Id) { issues.Add(new("channel_missing", "error", ResourceId: channelId)); continue; }
+            if (channel is not IMessageChannel) {
+                issues.Add(new("channel_permission_missing", "error", ResourceId: channelId));
+                continue;
+            }
             var p = ChannelPermissions(channel);
             if (channel is IThreadChannel) channels.Add(new(channel.Id.ToString(), channel.Name, p.ViewChannel && p.SendMessagesInThreads && p.ManageMessages));
             var canSend = channel is IThreadChannel thread ? await ThreadWritable(thread, ct) : p.SendMessages;
